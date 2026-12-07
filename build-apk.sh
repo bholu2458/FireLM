@@ -16,7 +16,7 @@ done
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
 export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
 export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.2.13676358}
-export JAVA_HOME=${JAVA_HOME:-$HOME/.jdks/jbr-21.0.11}
+export JAVA_HOME=${JAVA_HOME:-/opt/android-studio/jbr}
 export PATH=$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
 
 cd "$(dirname "$0")" && cd -P .

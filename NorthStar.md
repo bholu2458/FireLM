@@ -23,3 +23,4 @@
 ## Decisions Log
 - **2026-10**: Vendored llama.cpp with KleidiAI and Vulkan support for ARM64.
 - **2026-10**: Implemented prompt prefill and decode thread splitting, Q4_0 KV cache option, and speculative decoding.
+- **2026-12**: Upgraded Gradle to 9.9.3 and AGP to 9.5.3 (built-in Kotlin 2.2.10) to unify build tooling on `jbr-25` (Java 25.0.4.1), while keeping `JvmTarget.JVM_17` for Android bytecode compatibility.

@@ -1,6 +1,7 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.library")
-    id("org.jetbrains.kotlin.android")
 }
 
 android {
@@ -40,9 +41,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 
     packaging {
         jniLibs {
@@ -53,9 +51,9 @@ android {
     sourceSets {
         getByName("main") {
             if (rebuildNative) {
-                jniLibs.setSrcDirs(emptyList<String>())
+                jniLibs.directories.clear()
             } else {
-                jniLibs.srcDirs("src/main/jniLibs")
+                jniLibs.directories.add("src/main/jniLibs")
             }
         }
     }
@@ -67,6 +65,12 @@ android {
                 version = "3.22.1+"
             }
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
