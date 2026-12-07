@@ -2,6 +2,9 @@ package com.lfmlocal.core.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.lfmlocal.core.model.LfmModel
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Robust persistent storage for user settings, hardware inference configuration,
@@ -30,6 +33,7 @@ object AppPreferences {
     private const val KEY_MODELS_FOLDER_URI = "models_folder_uri"
     private const val KEY_MODELS_FOLDER_NAME = "models_folder_name"
     private const val KEY_THEME_MODE = "theme_mode" // "system", "dark", "light"
+    private const val KEY_IMPORTED_SAF_MODELS = "imported_saf_models"
 
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -182,5 +186,56 @@ object AppPreferences {
 
     fun getThemeMode(ctx: Context, default: String = "dark"): String {
         return prefs(ctx).getString(KEY_THEME_MODE, default) ?: default
+    }
+
+    // Persisted zero-copy SAF imported models
+    fun saveImportedSafModels(ctx: Context, models: List<LfmModel>) {
+        val arr = JSONArray()
+        models.filter { it.customUriString != null }.forEach { m ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", m.id)
+                    put("label", m.label)
+                    put("file", m.file)
+                    put("sizeMb", m.sizeMb)
+                    put("exactBytes", m.exactBytes)
+                    put("minRamMb", m.minRamMb)
+                    put("supportsThinking", m.supportsThinking)
+                    put("customUriString", m.customUriString)
+                }
+            )
+        }
+        prefs(ctx).edit().putString(KEY_IMPORTED_SAF_MODELS, arr.toString()).apply()
+    }
+
+    fun getImportedSafModels(ctx: Context): List<LfmModel> {
+        val raw = prefs(ctx).getString(KEY_IMPORTED_SAF_MODELS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val uri = obj.optString("customUriString", "")
+                    if (uri.isNotBlank()) {
+                        add(
+                            LfmModel(
+                                id = obj.getString("id"),
+                                label = obj.getString("label"),
+                                file = obj.getString("file"),
+                                sizeMb = obj.optInt("sizeMb", 1),
+                                exactBytes = obj.optLong("exactBytes", 0L),
+                                minRamMb = obj.optInt("minRamMb", 1500),
+                                supportsThinking = obj.optBoolean("supportsThinking", false),
+                                description = "Imported GGUF (zero-copy SAF).",
+                                isCustom = true,
+                                customUriString = uri
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 }

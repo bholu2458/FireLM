@@ -31,11 +31,11 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
     val scrollState = rememberScrollState()
 
     Scaffold(
-        containerColor = CarbonCanvas,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             Surface(
-                color = ConsoleSlate,
-                border = BorderStroke(1.dp, ConsoleBorder),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shadowElevation = 6.dp
             ) {
                 Row(
@@ -49,7 +49,7 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back to Playground",
-                            tint = TextPrimary
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
@@ -60,12 +60,12 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                             text = "Diagnostics & Machine Room",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = "Hardware Engine & Model Alignment",
                             style = TelemetryMicroStyle,
-                            color = PhosphorCyanDim
+                            color = MaterialTheme.colorScheme.tertiary
                         )
                     }
                 }
@@ -183,7 +183,7 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                 icon = Icons.Default.Bolt,
                 iconTint = SolarAmber,
                 title = "Hardware Acceleration Matrix",
-                subtitle = "Select inference compute target. GPU offloads neural layers to Mali-G68 OpenCL/Vulkan; CPU leverages ARM NEON ukernels."
+                subtitle = "Select inference compute target. GPU offloads neural layers to Vulkan; CPU leverages ARM KleidiAI ukernels."
             ) {
                 // Compute Target Selection Cards
                 Row(
@@ -194,10 +194,10 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                     Surface(
                         onClick = { vm.selectComputeBackend("GPU") },
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isGpu) InsetField else CarbonCanvas,
+                        color = if (isGpu) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.background,
                         border = BorderStroke(
                             width = 1.dp,
-                            color = if (isGpu) MatrixEmerald else ConsoleBorderSubtle
+                            color = if (isGpu) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                         ),
                         modifier = Modifier.weight(1f)
                     ) {
@@ -209,14 +209,14 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                                     text = "GPU VULKAN",
                                     style = TelemetryMetricStyle,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isGpu) MatrixEmerald else TextPrimary
+                                    color = if (isGpu) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "Mali-G68 OpenCL / Vulkan",
+                                text = "Vulkan Compute Backend",
                                 style = TelemetryMicroStyle,
-                                color = if (isGpu) MatrixEmerald else TextMuted
+                                color = if (isGpu) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
                             )
                         }
                     }
@@ -225,10 +225,10 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                     Surface(
                         onClick = { vm.selectComputeBackend("CPU") },
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isCpu) InsetField else CarbonCanvas,
+                        color = if (isCpu) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.background,
                         border = BorderStroke(
                             width = 1.dp,
-                            color = if (isCpu) SolarAmber else ConsoleBorderSubtle
+                            color = if (isCpu) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                         ),
                         modifier = Modifier.weight(1f)
                     ) {
@@ -240,14 +240,14 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                                     text = "CPU KLEIDIAI",
                                     style = TelemetryMetricStyle,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isCpu) SolarAmber else TextPrimary
+                                    color = if (isCpu) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = "ARM NEON DotProd ukernels",
                                 style = TelemetryMicroStyle,
-                                color = if (isCpu) SolarAmber else TextMuted
+                                color = if (isCpu) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
                             )
                         }
                     }
@@ -258,7 +258,7 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(CarbonCanvas, RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.background, RoundedCornerShape(10.dp))
                             .padding(12.dp)
                     ) {
                         Row(
@@ -269,24 +269,24 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                             Text(
                                 text = "GPU Offloaded Layers",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = TextPrimary
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "${vm.gpuLayers} / 32 LAYERS",
+                                text = "${vm.gpuLayers} / 64 LAYERS",
                                 style = TelemetryMetricStyle,
                                 fontWeight = FontWeight.Bold,
-                                color = MatrixEmerald
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                         Slider(
-                            value = vm.gpuLayers.toFloat(),
+                            value = vm.gpuLayers.coerceIn(1, 64).toFloat(),
                             onValueChange = { vm.selectGpuOffloadLayers(it.toInt()) },
-                            valueRange = 1f..32f,
-                            steps = 30,
+                            valueRange = 1f..64f,
+                            steps = 62,
                             colors = SliderDefaults.colors(
-                                thumbColor = MatrixEmerald,
-                                activeTrackColor = MatrixEmerald,
-                                inactiveTrackColor = ConsoleBorder
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant
                             )
                         )
                     }
@@ -347,38 +347,38 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(CarbonCanvas, RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.background, RoundedCornerShape(10.dp))
                         .padding(12.dp)
                 ) {
-                    val maxCores = Runtime.getRuntime().availableProcessors()
+                    val maxCores = maxOf(2, Runtime.getRuntime().availableProcessors())
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
                             text = "CPU Inference Threads",
                             style = MaterialTheme.typography.labelMedium,
-                            color = TextPrimary
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = "${vm.cpuThreads} THREADS",
                             style = TelemetryMetricStyle,
                             fontWeight = FontWeight.Bold,
-                            color = SolarAmber
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Slider(
-                        value = vm.cpuThreads.toFloat(),
+                        value = vm.cpuThreads.coerceIn(1, maxCores).toFloat(),
                         onValueChange = { vm.selectThreads(it.toInt()) },
                         valueRange = 1f..maxCores.toFloat(),
                         steps = maxOf(0, maxCores - 2),
                         colors = SliderDefaults.colors(
-                            thumbColor = SolarAmber,
-                            activeTrackColor = SolarAmber,
-                            inactiveTrackColor = ConsoleBorder
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant
                         )
                     )
                     Text(
                         text = "Optimal: 3-4 threads pins to prime big ARM Cortex cores without causing thermal throttling.",
                         style = TelemetryMicroStyle,
-                        color = TextMuted
+                        color = MaterialTheme.colorScheme.tertiary
                     )
                 }
 
@@ -521,12 +521,12 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        TelemetryHUDItem("Device Memory", vm.getDeviceRamInfo(), MatrixEmerald)
-                        TelemetryHUDItem("CPU Topology", "${Runtime.getRuntime().availableProcessors()} Cores (big.LITTLE)", TextPrimary)
+                        TelemetryHUDItem("Device Memory", vm.deviceRamInfo, MaterialTheme.colorScheme.primary)
+                        TelemetryHUDItem("CPU Topology", "${Runtime.getRuntime().availableProcessors()} Cores (big.LITTLE)", MaterialTheme.colorScheme.onSurface)
                         TelemetryHUDItem(
                             "Inference Pipeline",
                             if (vm.computeBackend == "GPU") "Vulkan GPU (${vm.gpuLayers} Layers Offloaded)" else "Arm KleidiAI ukernels",
-                            if (vm.computeBackend == "GPU") MatrixEmerald else SolarAmber
+                            MaterialTheme.colorScheme.primary
                         )
                         TelemetryHUDItem("Prefix Cache", "Warm Prefix KV-Cache Active", MatrixEmerald)
                         TelemetryHUDItem("Active Context", "${vm.activeContextTokens} Tokens Allocated", TextPrimary)

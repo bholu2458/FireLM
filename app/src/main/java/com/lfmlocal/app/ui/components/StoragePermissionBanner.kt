@@ -23,9 +23,9 @@ fun StoragePermissionBanner(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = InsetField,
-        border = BorderStroke(1.dp, SolarAmber),
-        shadowElevation = 4.dp,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+        shadowElevation = 2.dp,
         modifier = modifier
     ) {
         Column(
@@ -39,14 +39,14 @@ fun StoragePermissionBanner(
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = SolarAmberContainer,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Default.Security,
                             contentDescription = null,
-                            tint = SolarAmber,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -56,17 +56,17 @@ fun StoragePermissionBanner(
 
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "SECURITY PERMISSION REQUIRED",
+                        text = "STORAGE PERMISSION REQUIRED",
                         style = TelemetryMicroStyle,
                         fontWeight = FontWeight.Bold,
-                        color = SolarAmber
+                        color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(Modifier.height(1.dp))
                     Text(
                         text = "Access Needed for /Download/FireLM",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -76,7 +76,7 @@ fun StoragePermissionBanner(
             Text(
                 text = "Android requires 'All files access' permission so FireLM can scan and run your .gguf models from the /Download/FireLM folder with native zero-copy speed.",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 17.sp
             )
 
@@ -87,8 +87,8 @@ fun StoragePermissionBanner(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = SolarAmber,
-                    contentColor = OnSolarAmber
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
             ) {

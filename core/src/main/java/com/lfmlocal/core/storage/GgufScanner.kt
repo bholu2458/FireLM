@@ -3,6 +3,7 @@ package com.lfmlocal.core.storage
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.provider.OpenableColumns
 import java.io.File
 
 /**
@@ -175,6 +176,20 @@ object GgufScanner {
         }
 
         return false
+    }
+
+    fun getFileNameFromUri(context: Context, uri: Uri): String? {
+        if (uri.scheme == "content") {
+            try {
+                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (index != -1) return cursor.getString(index)
+                    }
+                }
+            } catch (_: Throwable) { }
+        }
+        return uri.path?.substringAfterLast('/')
     }
 
     fun getAvailableStorageMb(ctx: Context): Long {

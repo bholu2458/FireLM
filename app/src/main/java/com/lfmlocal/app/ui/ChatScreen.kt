@@ -80,6 +80,7 @@ fun ChatScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             ChatTopBar(
                 vm = vm,
@@ -112,7 +113,7 @@ fun ChatScreen(
                     onOpenModels = onOpenModels,
                     onOpenSettings = onOpenSettings,
                     onSelectSuggestion = { suggestion ->
-                        if (vm.modelFile != null) {
+                        if (vm.isModelLoaded || vm.isModelDownloaded(vm.selectedModel)) {
                             vm.send(suggestion)
                         } else {
                             input = suggestion

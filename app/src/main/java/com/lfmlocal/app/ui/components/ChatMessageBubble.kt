@@ -527,7 +527,7 @@ fun MarkdownTableView(table: ContentSegment.Table) {
                                     contentAlignment = Alignment.CenterStart
                                 ) {
                                     Text(
-                                        text = header,
+                                        text = buildMarkdownAnnotatedString(header, colorScheme),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = colorScheme.onSurface

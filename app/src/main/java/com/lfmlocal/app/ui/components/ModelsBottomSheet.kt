@@ -1,8 +1,11 @@
 package com.lfmlocal.app.ui.components
 
-import android.content.Context
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.OpenableColumns
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -17,14 +20,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Eject
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,11 +40,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lfmlocal.app.ui.ChatViewModel
-import com.lfmlocal.app.ui.theme.*
 import com.lfmlocal.core.download.ModelDownloader
 import com.lfmlocal.core.model.LfmModel
 import com.lfmlocal.core.model.ModelCatalog
+import com.lfmlocal.core.storage.GgufScanner
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,14 +58,108 @@ fun ModelsBottomSheet(
 ) {
     val ctx = LocalContext.current
     val storageMb = remember { ModelDownloader.getAvailableStorageMb(ctx) }
+    var modelToDelete by remember { mutableStateOf<LfmModel?>(null) }
+    var pendingNotificationDownload by remember { mutableStateOf<LfmModel?>(null) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.checkStoragePermission()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        pendingNotificationDownload?.let { target ->
+            pendingNotificationDownload = null
+            vm.startDownload(target)
+        }
+    }
+
+    val readStoragePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        vm.checkStoragePermission()
+        vm.refreshLocalState()
+    }
+
+    fun requestStorageAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                ctx.startActivity(
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                        data = Uri.parse("package:${ctx.packageName}")
+                    }
+                )
+            } catch (_: Exception) {
+                try {
+                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                } catch (_: Exception) {
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:${ctx.packageName}")
+                        }
+                    )
+                }
+            }
+        } else {
+            readStoragePermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
+
+    fun startDownloadWithNotificationPermission(model: LfmModel) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingNotificationDownload = model
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            vm.startDownload(model)
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         uri?.let {
-            val name = getFileNameFromUri(ctx, it) ?: "imported_model.gguf"
+            val name = GgufScanner.getFileNameFromUri(ctx, it) ?: "imported_model.gguf"
             vm.importCustomGguf(it, name)
         }
+    }
+
+    modelToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { modelToDelete = null },
+            title = { Text("Remove ${target.label.substringBefore(" ·")}?") },
+            text = {
+                Text(
+                    if (target.customUriString != null)
+                        "This removes the imported SAF reference from FireLM without deleting the original file."
+                    else
+                        "This deletes the downloaded GGUF weights from device storage to free ~${target.sizeMb} MB."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.deleteModel(target)
+                        modelToDelete = null
+                    }
+                ) {
+                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { modelToDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     ModalBottomSheet(
@@ -159,7 +264,16 @@ fun ModelsBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Custom Models from /Download/FireLM
+                if (!vm.hasStoragePermission) {
+                    item {
+                        StoragePermissionBanner(
+                            onRequestAccess = { requestStorageAccess() },
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+                }
+
+                // Custom Models from /Download/FireLM & SAF imports
                 if (vm.customModels.isNotEmpty()) {
                     item {
                         Text(
@@ -180,7 +294,8 @@ fun ModelsBottomSheet(
                                 onDismiss()
                             },
                             onStartDownload = {},
-                            onCancelDownload = {}
+                            onCancelDownload = {},
+                            onDelete = { modelToDelete = model }
                         )
                     }
 
@@ -211,15 +326,16 @@ fun ModelsBottomSheet(
                                     vm.selectModel(model)
                                     onDismiss()
                                 } else {
-                                    vm.selectModel(model)
+                                    startDownloadWithNotificationPermission(model)
                                 }
                             },
                             onStartDownload = {
-                                vm.startDownload(model)
+                                startDownloadWithNotificationPermission(model)
                             },
                             onCancelDownload = {
                                 vm.cancelDownload(model.id)
-                            }
+                            },
+                            onDelete = { modelToDelete = model }
                         )
                     }
                 }
@@ -246,15 +362,16 @@ fun ModelsBottomSheet(
                                     vm.selectModel(model)
                                     onDismiss()
                                 } else {
-                                    vm.selectModel(model)
+                                    startDownloadWithNotificationPermission(model)
                                 }
                             },
                             onStartDownload = {
-                                vm.startDownload(model)
+                                startDownloadWithNotificationPermission(model)
                             },
                             onCancelDownload = {
                                 vm.cancelDownload(model.id)
-                            }
+                            },
+                            onDelete = { modelToDelete = model }
                         )
                     }
                 }
@@ -273,7 +390,8 @@ private fun ModelRowItem(
     vm: ChatViewModel,
     onSelect: () -> Unit,
     onStartDownload: () -> Unit,
-    onCancelDownload: () -> Unit
+    onCancelDownload: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val isSelected = vm.selectedModel.id == model.id
     val isDownloaded = vm.isModelDownloaded(model)
@@ -501,22 +619,51 @@ private fun ModelRowItem(
                                 )
                             }
                         }
+
+                        if (isDownloaded) {
+                            Spacer(Modifier.width(4.dp))
+                            IconButton(
+                                onClick = onDelete,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = "Delete Model",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
                 }
                 isDownloaded -> {
-                    Surface(
-                        onClick = onSelect,
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Text(
-                            text = "Select",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            onClick = onSelect,
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Text(
+                                text = "Select",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.DeleteOutline,
+                                contentDescription = "Delete Model",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
                 else -> {
@@ -549,16 +696,4 @@ private fun ModelRowItem(
             }
         }
     }
-}
-
-private fun getFileNameFromUri(context: Context, uri: Uri): String? {
-    if (uri.scheme == "content") {
-        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index != -1) return cursor.getString(index)
-            }
-        }
-    }
-    return uri.path?.substringAfterLast('/')
 }

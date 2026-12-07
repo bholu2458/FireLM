@@ -46,10 +46,12 @@ object ChatHistoryStorage {
                 fos.fd.sync() // Ensure physical flush to NAND flash
             }
 
-            // Atomic rename
+            // Atomic replace (POSIX renameTo overwrites atomically when target is in same dir)
             if (tmpFile.exists()) {
-                if (finalFile.exists()) finalFile.delete()
-                tmpFile.renameTo(finalFile)
+                if (!tmpFile.renameTo(finalFile)) {
+                    if (finalFile.exists()) finalFile.delete()
+                    tmpFile.renameTo(finalFile)
+                }
             }
         } catch (_: Throwable) {
             // Fail gracefully without crashing

@@ -17,6 +17,7 @@ import com.lfmlocal.app.ui.ChatViewModel
 import com.lfmlocal.app.ui.components.DiagnosticsBottomSheet
 import com.lfmlocal.app.ui.components.ModelsBottomSheet
 import com.lfmlocal.app.ui.theme.LfmTheme
+import com.lfmlocal.core.storage.GgufScanner
 
 class MainActivity : ComponentActivity() {
     private val vm: ChatViewModel by viewModels()
@@ -30,7 +31,7 @@ class MainActivity : ComponentActivity() {
 
         // Handle external .gguf file open intent
         intent?.data?.let { uri ->
-            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "imported_model.gguf"
+            val name = GgufScanner.getFileNameFromUri(this, uri) ?: "imported_model.gguf"
             vm.importCustomGguf(uri, name)
         }
 

@@ -121,7 +121,10 @@ Java_com_lfmlocal_app_inference_LlamaBridge_nativeLoadModel(
     }
 
     bool gpu_supported = llama_supports_gpu_offload();
-    nc->actual_gpu_layers = (gpu_supported && mparams.n_gpu_layers > 0) ? mparams.n_gpu_layers : 0;
+    int model_layers = llama_model_n_layer(nc->model);
+    nc->actual_gpu_layers = (gpu_supported && mparams.n_gpu_layers > 0)
+        ? std::min(mparams.n_gpu_layers, model_layers)
+        : 0;
     LOGI("model loaded: %s ctx=%d threads(decode=%d, prefill=%d) kv_cache=%s gpu_layers=%d (actual=%d, gpu_supported=%d)",
          model_path.c_str(), nc->n_ctx, cparams.n_threads, cparams.n_threads_batch,
          nc->kv_cache_type == 4 ? "Q4_0" : "Q8_0", n_gpu_layers, nc->actual_gpu_layers, gpu_supported ? 1 : 0);
@@ -169,6 +172,47 @@ Java_com_lfmlocal_app_inference_LlamaBridge_nativeContextSize(JNIEnv*, jclass, j
     NativeContext* nc = as_ctx(h);
     if (!nc || !nc->ctx) return 0;
     return (jint) llama_n_ctx(nc->ctx);
+}
+
+// Convert standard UTF-8 to UTF-16 jstring so 4-byte emojis/supplementary Unicode
+// never fail ART CheckJNI Modified UTF-8 validation in NewStringUTF.
+static jstring utf8_to_jstring(JNIEnv* env, const std::string& utf8) {
+    if (utf8.empty()) {
+        return env->NewString(nullptr, 0);
+    }
+    std::vector<jchar> utf16;
+    utf16.reserve(utf8.size());
+    const unsigned char* s = reinterpret_cast<const unsigned char*>(utf8.data());
+    size_t i = 0;
+    const size_t n = utf8.size();
+    while (i < n) {
+        uint32_t cp = 0xFFFD;
+        unsigned char c = s[i];
+        if (c < 0x80) {
+            cp = c;
+            i += 1;
+        } else if ((c & 0xE0) == 0xC0 && i + 1 < n && (s[i + 1] & 0xC0) == 0x80) {
+            cp = ((uint32_t)(c & 0x1F) << 6) | (uint32_t)(s[i + 1] & 0x3F);
+            i += 2;
+        } else if ((c & 0xF0) == 0xE0 && i + 2 < n && (s[i + 1] & 0xC0) == 0x80 && (s[i + 2] & 0xC0) == 0x80) {
+            cp = ((uint32_t)(c & 0x0F) << 12) | ((uint32_t)(s[i + 1] & 0x3F) << 6) | (uint32_t)(s[i + 2] & 0x3F);
+            i += 3;
+        } else if ((c & 0xF8) == 0xF0 && i + 3 < n && (s[i + 1] & 0xC0) == 0x80 && (s[i + 2] & 0xC0) == 0x80 && (s[i + 3] & 0xC0) == 0x80) {
+            cp = ((uint32_t)(c & 0x07) << 18) | ((uint32_t)(s[i + 1] & 0x3F) << 12) | ((uint32_t)(s[i + 2] & 0x3F) << 6) | (uint32_t)(s[i + 3] & 0x3F);
+            i += 4;
+        } else {
+            i += 1;
+        }
+
+        if (cp <= 0xFFFF) {
+            utf16.push_back(static_cast<jchar>(cp));
+        } else {
+            cp -= 0x10000;
+            utf16.push_back(static_cast<jchar>(0xD800 + (cp >> 10)));
+            utf16.push_back(static_cast<jchar>(0xDC00 + (cp & 0x3FF)));
+        }
+    }
+    return env->NewString(utf16.data(), static_cast<jsize>(utf16.size()));
 }
 
 static size_t valid_utf8_prefix_len(const std::string& str) {
@@ -243,7 +287,7 @@ Java_com_lfmlocal_app_inference_LlamaBridge_nativeGenerate(
         jobject callback) {
     NativeContext* nc = as_ctx(h);
     if (!nc || !nc->ctx || !nc->model) {
-        return env->NewStringUTF("[error] model not loaded");
+        return utf8_to_jstring(env, "[error] model not loaded");
     }
     std::lock_guard<std::mutex> lock(nc->gen_mutex);
     nc->abort.store(false);
@@ -274,10 +318,10 @@ Java_com_lfmlocal_app_inference_LlamaBridge_nativeGenerate(
                                   prompt_tokens.data(), (int)prompt_tokens.size(), true, true);
     }
     if (n_prompt <= 0) {
-        return env->NewStringUTF("[error] failed to tokenize prompt");
+        return utf8_to_jstring(env, "[error] failed to tokenize prompt");
     }
     if (n_prompt >= n_ctx - 64) {
-        return env->NewStringUTF("[error] prompt too long for context. Shorten history or raise context size.");
+        return utf8_to_jstring(env, "[error] prompt too long for context. Shorten history or raise context size.");
     }
 
     // (re)build sampler chain per request so temp/top_p apply live
@@ -325,13 +369,13 @@ Java_com_lfmlocal_app_inference_LlamaBridge_nativeGenerate(
             if (llama_decode(nc->ctx, batch) != 0) {
                 LOGE("llama_decode failed during prompt prefill");
                 llama_batch_free(batch);
-                return env->NewStringUTF("[error] prompt decode failed (OOM?)");
+                return utf8_to_jstring(env, "[error] prompt decode failed (OOM?)");
             }
             batch.n_tokens = 0;
         }
         if (nc->abort.load()) {
             llama_batch_free(batch);
-            return env->NewStringUTF("");
+            return utf8_to_jstring(env, "");
         }
     }
 
@@ -370,19 +414,35 @@ Java_com_lfmlocal_app_inference_LlamaBridge_nativeGenerate(
         std::string piece;
         if (n > 0) piece.assign(buf, (size_t)n);
 
-        if (piece == "<|im_end|>" || piece == "<|endoftext|>" || piece == "<|im_start|>" || piece == "<end_of_turn>") {
+        if (piece == "<|im_end|>" || piece == "<|endoftext|>" || piece == "<|im_start|>" ||
+            piece == "<end_of_turn>" || piece == "<|eot_id|>" || piece == "<turn|>" ||
+            piece == "<|end|>" || piece == "<|END_OF_TURN_TOKEN|>") {
             return false;
         }
 
         out += piece;
         utf8_pending += piece;
         generated_count++;
-        nc->prev_tokens.push_back(tok);
 
-        static const char* STOP = "<|im_end|>";
-        if (out.size() >= 10 && out.compare(out.size() - 10, 10, STOP) == 0) {
-            out.resize(out.size() - 10);
-            return false;
+        static const char* const STOP_SEQUENCES[] = {
+            "<|im_end|>",
+            "<end_of_turn>",
+            "<|eot_id|>",
+            "<turn|>",
+            "<|END_OF_TURN_TOKEN|>"
+        };
+        for (const char* stop_seq : STOP_SEQUENCES) {
+            const size_t slen = std::char_traits<char>::length(stop_seq);
+            if (out.size() >= slen && out.compare(out.size() - slen, slen, stop_seq) == 0) {
+                out.resize(out.size() - slen);
+                if (utf8_pending.size() >= slen &&
+                    utf8_pending.compare(utf8_pending.size() - slen, slen, stop_seq) == 0) {
+                    utf8_pending.resize(utf8_pending.size() - slen);
+                } else {
+                    utf8_pending.clear();
+                }
+                return false;
+            }
         }
 
         size_t safe_len = valid_utf8_prefix_len(utf8_pending);
@@ -391,7 +451,7 @@ Java_com_lfmlocal_app_inference_LlamaBridge_nativeGenerate(
             utf8_pending = utf8_pending.substr(safe_len);
 
             if (on_token && !to_emit.empty()) {
-                jstring jpiece = env->NewStringUTF(to_emit.c_str());
+                jstring jpiece = utf8_to_jstring(env, to_emit);
                 env->CallVoidMethod(callback, on_token, jpiece);
                 env->DeleteLocalRef(jpiece);
                 if (env->ExceptionCheck()) { env->ExceptionClear(); return false; }
@@ -400,7 +460,8 @@ Java_com_lfmlocal_app_inference_LlamaBridge_nativeGenerate(
         return true;
     };
 
-    // First token sampled from prompt prefill logits
+    // First token sampled from prompt prefill logits.
+    // Keep nc->prev_tokens strictly synchronized with tokens actually decoded into nc->ctx.
     llama_token cur_tok = llama_sampler_sample(nc->sampler, nc->ctx, -1);
     llama_sampler_accept(nc->sampler, cur_tok);
 
@@ -420,56 +481,72 @@ Java_com_lfmlocal_app_inference_LlamaBridge_nativeGenerate(
                     LOGE("llama_decode failed in speculative step");
                     break;
                 }
+                nc->prev_tokens.push_back(cur_tok);
 
                 llama_token t0 = llama_sampler_sample(nc->sampler, nc->ctx, 0);
                 llama_sampler_accept(nc->sampler, t0);
                 if (t0 == draft[0]) {
-                    // Draft 0 accepted
-                    if (!emit_token(draft[0])) {
-                        llama_memory_seq_rm(llama_get_memory(nc->ctx), 0, n_cur + 2, -1);
+                    if (generated_count >= max_new || !emit_token(draft[0])) {
+                        llama_memory_seq_rm(llama_get_memory(nc->ctx), 0, n_cur + 1, -1);
+                        n_cur += 1;
                         break;
                     }
+                    nc->prev_tokens.push_back(draft[0]);
+
                     if (draft.size() > 1) {
                         llama_token t1 = llama_sampler_sample(nc->sampler, nc->ctx, 1);
                         llama_sampler_accept(nc->sampler, t1);
                         if (t1 == draft[1]) {
-                            // Draft 1 accepted
-                            if (!emit_token(draft[1])) {
-                                llama_memory_seq_rm(llama_get_memory(nc->ctx), 0, n_cur + 3, -1);
+                            if (generated_count >= max_new || !emit_token(draft[1])) {
+                                llama_memory_seq_rm(llama_get_memory(nc->ctx), 0, n_cur + 2, -1);
+                                n_cur += 2;
+                                break;
+                            }
+                            nc->prev_tokens.push_back(draft[1]);
+
+                            if (generated_count >= max_new) {
+                                n_cur += 3;
                                 break;
                             }
                             llama_token t2 = llama_sampler_sample(nc->sampler, nc->ctx, 2);
                             llama_sampler_accept(nc->sampler, t2);
-                            if (!emit_token(t2)) break;
+                            if (!emit_token(t2)) {
+                                n_cur += 3;
+                                break;
+                            }
                             cur_tok = t2;
                             n_cur += 3;
                         } else {
                             llama_memory_seq_rm(llama_get_memory(nc->ctx), 0, n_cur + 2, -1);
-                            if (!emit_token(t1)) break;
-                            cur_tok = t1;
                             n_cur += 2;
+                            if (generated_count >= max_new || !emit_token(t1)) break;
+                            cur_tok = t1;
                         }
                     } else {
+                        n_cur += 2;
+                        if (generated_count >= max_new) break;
                         llama_token t1 = llama_sampler_sample(nc->sampler, nc->ctx, 1);
                         llama_sampler_accept(nc->sampler, t1);
                         if (!emit_token(t1)) break;
                         cur_tok = t1;
-                        n_cur += 2;
                     }
                 } else {
                     llama_memory_seq_rm(llama_get_memory(nc->ctx), 0, n_cur + 1, -1);
-                    if (!emit_token(t0)) break;
-                    cur_tok = t0;
                     n_cur += 1;
+                    if (generated_count >= max_new || !emit_token(t0)) break;
+                    cur_tok = t0;
                 }
             } else {
                 // Standard single-token autoregressive step
                 batch.n_tokens = 0;
-                batch_add_token(batch, cur_tok, n_cur++, true);
+                batch_add_token(batch, cur_tok, n_cur, true);
                 if (llama_decode(nc->ctx, batch) != 0) {
                     LOGE("llama_decode failed during generation step");
                     break;
                 }
+                nc->prev_tokens.push_back(cur_tok);
+                n_cur += 1;
+
                 llama_token next_tok = llama_sampler_sample(nc->sampler, nc->ctx, -1);
                 llama_sampler_accept(nc->sampler, next_tok);
                 if (!emit_token(next_tok)) break;
@@ -485,20 +562,20 @@ Java_com_lfmlocal_app_inference_LlamaBridge_nativeGenerate(
     LOGI("generation complete: %d tokens in %.1f ms (%.1f tok/s, ttft=%.1f ms)",
          generated_count, gen_ms, gen_tps, prefill_ms);
 
-    if (on_metrics) {
-        env->CallVoidMethod(callback, on_metrics, (jfloat)gen_tps, (jlong)prefill_ms);
-        if (env->ExceptionCheck()) { env->ExceptionClear(); }
-    }
-
-    // Flush any remaining UTF-8 bytes at completion
+    // Flush any remaining UTF-8 bytes before reporting final metrics
     if (!utf8_pending.empty() && on_token) {
-        jstring jpiece = env->NewStringUTF(utf8_pending.c_str());
+        jstring jpiece = utf8_to_jstring(env, utf8_pending);
         env->CallVoidMethod(callback, on_token, jpiece);
         env->DeleteLocalRef(jpiece);
         if (env->ExceptionCheck()) { env->ExceptionClear(); }
     }
 
-    return env->NewStringUTF(out.c_str());
+    if (on_metrics) {
+        env->CallVoidMethod(callback, on_metrics, (jfloat)gen_tps, (jlong)prefill_ms);
+        if (env->ExceptionCheck()) { env->ExceptionClear(); }
+    }
+
+    return utf8_to_jstring(env, out);
 }
 
 } // extern "C"

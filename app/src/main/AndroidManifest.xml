@@ -27,8 +27,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.LfmLocal"
         android:largeHeap="true"
-        android:appCategory="game"
-        android:isGame="true"
         android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="false">
 
@@ -38,14 +36,16 @@
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.GAME" />
+                <category android:name="android.intent.action.LAUNCHER" />
             </intent-filter>
-            <!-- Allow opening .gguf from Files / browser -->
+            <!-- Allow opening .gguf files from Files / browser -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="*/*" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.gguf" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.GGUF" />
+                <data android:scheme="file" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.gguf" />
+                <data android:scheme="file" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.GGUF" />
             </intent-filter>
         </activity>
 

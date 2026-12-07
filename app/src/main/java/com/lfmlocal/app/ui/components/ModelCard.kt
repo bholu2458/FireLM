@@ -36,16 +36,17 @@ fun ModelCard(
     val isCurrentDownloading = vm.isModelDownloading(model.id)
     val downloadProgress = vm.getDownloadProgress(model.id) ?: 0f
 
+    val colorScheme = MaterialTheme.colorScheme
     val cardBorderColor = when {
-        isSelected && vm.isModelLoaded -> MatrixEmerald.copy(alpha = 0.6f)
-        isSelected && vm.isModelLoading -> SolarAmber.copy(alpha = 0.6f)
-        isSelected -> PhosphorCyan.copy(alpha = 0.6f)
-        else -> ConsoleBorderSubtle
+        isSelected && vm.isModelLoaded -> colorScheme.primary.copy(alpha = 0.7f)
+        isSelected && vm.isModelLoading -> colorScheme.secondary.copy(alpha = 0.7f)
+        isSelected -> colorScheme.outline
+        else -> colorScheme.outlineVariant
     }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (isSelected) InsetField else ConsoleSlate,
+        color = if (isSelected) colorScheme.surfaceVariant else colorScheme.surface,
         border = BorderStroke(1.dp, cardBorderColor),
         shadowElevation = if (isSelected) 4.dp else 1.dp
     ) {
@@ -64,23 +65,18 @@ fun ModelCard(
                         text = model.label,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                        color = colorScheme.onSurface
                     )
                 }
 
                 if (isSelected) {
                     val badgeColor = when {
-                        vm.isModelLoaded -> MatrixEmerald
-                        vm.isModelLoading -> SolarAmber
-                        isDownloaded -> TextSecondary
-                        else -> PhosphorCyan
+                        vm.isModelLoaded -> colorScheme.primary
+                        vm.isModelLoading -> colorScheme.secondary
+                        isDownloaded -> colorScheme.onSurfaceVariant
+                        else -> colorScheme.tertiary
                     }
-                    val badgeBg = when {
-                        vm.isModelLoaded -> MatrixEmeraldContainer
-                        vm.isModelLoading -> SolarAmberContainer
-                        isDownloaded -> ConsoleHighlight
-                        else -> PhosphorCyanContainer
-                    }
+                    val badgeBg = colorScheme.surfaceContainerHighest
                     val badgeText = when {
                         vm.isModelLoaded -> "IN VRAM (${vm.computeBackend})"
                         vm.isModelLoading -> "LOADING…"
@@ -123,18 +119,19 @@ fun ModelCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (model.recommended) {
-                    SpecBadge(label = "★ RECOMMENDED", tint = MatrixEmerald)
+                    SpecBadge(label = "★ RECOMMENDED", tint = colorScheme.primary)
                 }
-                SpecBadge(label = "~${model.sizeMb} MB", tint = PhosphorCyanDim)
-                SpecBadge(label = "RAM: ≥${model.minRamMb} MB", tint = TextSecondary)
+                SpecBadge(label = "~${model.sizeMb} MB", tint = colorScheme.onSurfaceVariant)
+                SpecBadge(label = "RAM: ≥${model.minRamMb} MB", tint = colorScheme.onSurfaceVariant)
                 val quantRegex = Regex("""(?i)([qQ][0-9]_[A-Za-z0-9_]+)""")
                 val match = quantRegex.find(model.file)
                 val quant = match?.value?.uppercase() ?: if (model.file.endsWith(".gguf", ignoreCase = true)) "GGUF" else "MODEL"
+                SpecBadge(label = quant, tint = colorScheme.tertiary)
                 if (model.supportsThinking) {
-                    SpecBadge(label = "🧠 THINKING", tint = PhosphorCyan)
+                    SpecBadge(label = "THINKING", tint = colorScheme.primary)
                 }
                 if (model.isCustom) {
-                    SpecBadge(label = "CUSTOM", tint = WorkstationViolet)
+                    SpecBadge(label = "CUSTOM", tint = colorScheme.secondary)
                 }
             }
 
@@ -144,7 +141,7 @@ fun ModelCard(
             Text(
                 text = model.description,
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
+                color = colorScheme.onSurfaceVariant,
                 lineHeight = 17.sp
             )
 
@@ -157,8 +154,8 @@ fun ModelCard(
                         .fillMaxWidth()
                         .height(4.dp)
                         .clip(RoundedCornerShape(2.dp)),
-                    color = PhosphorCyan,
-                    trackColor = ConsoleHighlight
+                    color = colorScheme.primary,
+                    trackColor = colorScheme.surfaceContainerHighest
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(
@@ -169,7 +166,7 @@ fun ModelCard(
                     Text(
                         text = "DOWNLOADING: ${(downloadProgress * 100).toInt()}%",
                         style = TelemetryMicroStyle,
-                        color = PhosphorCyan
+                        color = colorScheme.primary
                     )
                     TextButton(
                         onClick = { vm.cancelDownload(model.id) },
@@ -179,7 +176,7 @@ fun ModelCard(
                             text = "CANCEL",
                             style = TelemetryMicroStyle,
                             fontWeight = FontWeight.Bold,
-                            color = SignalRose
+                            color = colorScheme.error
                         )
                     }
                 }
@@ -203,8 +200,8 @@ fun ModelCard(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = SolarAmber,
-                            contentColor = OnSolarAmber
+                            containerColor = colorScheme.primary,
+                            contentColor = colorScheme.onPrimary
                         )
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -223,8 +220,8 @@ fun ModelCard(
                                 onClick = { vm.ejectModel() },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = SignalRose),
-                                border = BorderStroke(1.dp, SignalRose.copy(alpha = 0.5f))
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.error),
+                                border = BorderStroke(1.dp, colorScheme.error.copy(alpha = 0.5f))
                             ) {
                                 Icon(Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -241,11 +238,11 @@ fun ModelCard(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    disabledContainerColor = InsetField,
-                                    disabledContentColor = SolarAmber
+                                    disabledContainerColor = colorScheme.surfaceVariant,
+                                    disabledContentColor = colorScheme.primary
                                 )
                             ) {
-                                CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = SolarAmber)
+                                CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = colorScheme.primary)
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "ALLOCATING VRAM…",
@@ -259,8 +256,8 @@ fun ModelCard(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MatrixEmerald,
-                                    contentColor = Color.Black
+                                    containerColor = colorScheme.primary,
+                                    contentColor = colorScheme.onPrimary
                                 )
                             ) {
                                 Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -280,7 +277,7 @@ fun ModelCard(
                             Icon(
                                 Icons.Default.DeleteOutline,
                                 contentDescription = "Delete Model Weights",
-                                tint = SignalRose.copy(alpha = 0.8f),
+                                tint = colorScheme.error.copy(alpha = 0.85f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -291,8 +288,8 @@ fun ModelCard(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = PhosphorCyanContainer,
-                                contentColor = PhosphorCyan
+                                containerColor = colorScheme.surfaceContainerHighest,
+                                contentColor = colorScheme.onSurface
                             )
                         ) {
                             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -311,7 +308,7 @@ fun ModelCard(
                             Icon(
                                 Icons.Default.DeleteOutline,
                                 contentDescription = "Delete Model Weights",
-                                tint = SignalRose.copy(alpha = 0.8f),
+                                tint = colorScheme.error.copy(alpha = 0.85f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -326,8 +323,8 @@ fun ModelCard(
 fun SpecBadge(label: String, tint: Color) {
     Surface(
         shape = RoundedCornerShape(4.dp),
-        color = CarbonCanvas,
-        border = BorderStroke(1.dp, ConsoleBorderSubtle)
+        color = MaterialTheme.colorScheme.background,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Text(
             text = label,

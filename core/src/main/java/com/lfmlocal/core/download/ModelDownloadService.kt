@@ -91,7 +91,11 @@ class ModelDownloadService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 val modelId = intent.getStringExtra(EXTRA_MODEL_ID) ?: return START_NOT_STICKY
-                val model = ModelCatalog.byId(modelId)
+                val model = ModelCatalog.models.find { it.id == modelId } ?: run {
+                    Log.w(TAG, "Unknown modelId for download: $modelId")
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 try {
                     val initialNotification = buildNotification(model.label, 0, "Starting download…")
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -101,6 +105,9 @@ class ModelDownloadService : Service() {
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "startForeground failed: ${e.message}")
+                    _downloadStatus.value = ActiveDownload(isRunning = false)
+                    stopSelf()
+                    return START_NOT_STICKY
                 }
                 runDownload(model.id)
             }
@@ -146,10 +153,16 @@ class ModelDownloadService : Service() {
             result.onSuccess {
                 _downloadStatus.value = ActiveDownload(model.id, model.label, DownloadState(done = true), isRunning = false)
             }.onFailure { err ->
-                _downloadStatus.value = ActiveDownload(model.id, model.label, DownloadState(error = err.message), isRunning = false)
+                if (err is CancellationException) {
+                    _downloadStatus.value = ActiveDownload(isRunning = false)
+                } else {
+                    _downloadStatus.value = ActiveDownload(model.id, model.label, DownloadState(error = err.message), isRunning = false)
+                }
             }
 
-            delay(1500)
+            if (result.exceptionOrNull() !is CancellationException) {
+                delay(1500)
+            }
             try {
                 stopForeground(STOP_FOREGROUND_REMOVE)
             } catch (_: Exception) {}

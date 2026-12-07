@@ -10,7 +10,6 @@ import android.os.PowerManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lfmlocal.app.inference.LlamaBridge
@@ -24,9 +23,15 @@ import com.lfmlocal.core.storage.ChatHistoryStorage
 import com.lfmlocal.core.storage.GgufScanner
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class ModelDownloadProgress(
@@ -103,7 +108,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var isSyncingModels by mutableStateOf(false)
         private set
+    var deviceRamInfo by mutableStateOf("Calculating…")
+        private set
 
+    private val modelMutex = Mutex()
+    private val ioScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var activePfd: ParcelFileDescriptor? = null
     private var directDownloadJob: Job? = null
     private var vmWakeLock: PowerManager.WakeLock? = null
@@ -174,8 +183,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val busy: Boolean get() = isGenerating || isLoadingModel
 
     init {
-        messages = ChatHistoryStorage.loadMessages(application)
+        val savedId = AppPreferences.getSelectedModelId(application)
+        if (savedId != null) {
+            AppPreferences.getImportedSafModels(application).find { it.id == savedId }?.let {
+                selectedModel = it
+            }
+        }
+        viewModelScope.launch {
+            val loadedMsgs = withContext(Dispatchers.IO) { ChatHistoryStorage.loadMessages(application) }
+            messages = loadedMsgs
+        }
         checkStoragePermission()
+        refreshDeviceRamInfo()
         refreshCustomModels()
         refreshLocalState()
         observeDownloadService()
@@ -258,10 +277,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun ejectModel() {
         userEjectedModel = true
-        if (busy) stop()
-        freeModel()
-        modelFile = null
-        status = "Model ejected from RAM. Ready to load."
+        if (isGenerating) stop()
+        viewModelScope.launch {
+            modelMutex.withLock {
+                freeModelLocked()
+                modelFile = null
+                status = "Model ejected from RAM. Ready to load."
+            }
+        }
     }
 
     fun updateTemperature(value: Float) {
@@ -312,53 +335,76 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (selectedModel.id == m.id && isModelLoaded) return
         userEjectedModel = false
         AppPreferences.saveSelectedModelId(getApplication(), m.id)
-        stop()
-        freeModel()
+        if (isGenerating) stop()
         selectedModel = m
         modelFile = null
 
-        if (GgufScanner.isDownloaded(getApplication(), m)) {
-            loadModelForSelected()
-        } else {
-            status = "Selected ${m.label}. Tap Download to save locally."
+        viewModelScope.launch {
+            modelMutex.withLock {
+                freeModelLocked()
+                val downloaded = withContext(Dispatchers.IO) {
+                    GgufScanner.isDownloaded(getApplication(), m)
+                }
+                if (downloaded) {
+                    loadModelForSelectedLocked()
+                } else {
+                    status = "Selected ${m.label}. Tap Download to save locally."
+                }
+            }
         }
     }
 
     fun refreshLocalState() {
         checkStoragePermission()
+        refreshDeviceRamInfo()
         refreshCustomModels()
         val ctx = getApplication<Application>()
-        downloadedModelIds = scanManager.getDownloadedModelIds()
+        viewModelScope.launch {
+            val downloadedIds = withContext(Dispatchers.IO) { scanManager.getDownloadedModelIds() }
+            downloadedModelIds = downloadedIds
 
-        if (GgufScanner.isDownloaded(ctx, selectedModel)) {
-            if (modelFile == null && selectedModel.customFilePath != null) {
-                modelFile = File(selectedModel.customFilePath!!)
-            } else if (modelFile == null) {
-                modelFile = GgufScanner.destFile(ctx, selectedModel)
+            val selectedDownloaded = withContext(Dispatchers.IO) {
+                GgufScanner.isDownloaded(ctx, selectedModel)
             }
-            if (!isModelLoaded && !busy && !userEjectedModel) {
-                loadModelForSelected()
+            if (selectedDownloaded) {
+                if (modelFile == null && selectedModel.customFilePath != null) {
+                    modelFile = File(selectedModel.customFilePath!!)
+                } else if (modelFile == null && selectedModel.customUriString == null) {
+                    modelFile = withContext(Dispatchers.IO) { GgufScanner.destFile(ctx, selectedModel) }
+                }
+                if (!isModelLoaded && !busy && !userEjectedModel) {
+                    loadModelForSelected()
+                }
             }
         }
     }
 
     fun refreshCustomModels() {
         checkStoragePermission()
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch {
             val ctx = getApplication<Application>()
-            withContext(Dispatchers.Main) { isSyncingModels = true }
+            isSyncingModels = true
 
-            val detectedList = scanManager.scanCustomModels()
-
-            withContext(Dispatchers.Main) {
-                customModels = detectedList
-                isSyncingModels = false
-                val savedId = AppPreferences.getSelectedModelId(ctx)
-                if (savedId != null && selectedModel.id != savedId) {
-                    val customMatch = detectedList.find { it.id == savedId }
-                    if (customMatch != null) {
-                        selectModel(customMatch)
+            val detectedList = withContext(Dispatchers.IO) {
+                val fsModels = scanManager.scanCustomModels()
+                val safModels = AppPreferences.getImportedSafModels(ctx).filter { saf ->
+                    try {
+                        saf.customUriString?.let { GgufScanner.isValidGguf(ctx, Uri.parse(it)) } ?: false
+                    } catch (_: Throwable) {
+                        false
                     }
+                }
+                val existingIds = fsModels.map { it.id }.toSet()
+                safModels.filter { it.id !in existingIds } + fsModels
+            }
+
+            customModels = detectedList
+            isSyncingModels = false
+            val savedId = AppPreferences.getSelectedModelId(ctx)
+            if (savedId != null && selectedModel.id != savedId) {
+                val customMatch = detectedList.find { it.id == savedId }
+                if (customMatch != null) {
+                    selectModel(customMatch)
                 }
             }
         }
@@ -462,10 +508,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun importCustomGguf(uri: Uri, displayName: String) {
         if (busy) return
-        status = "Registering $displayName…"
-        viewModelScope.launch(Dispatchers.IO) {
+        status = "Validating $displayName…"
+        viewModelScope.launch {
             val ctx = getApplication<Application>()
-            if (GgufScanner.isValidGguf(ctx, uri)) {
+            val isValid = withContext(Dispatchers.IO) { GgufScanner.isValidGguf(ctx, uri) }
+            if (!isValid) {
+                status = "Failed to import: selected file is not a valid GGUF model."
+                return@launch
+            }
+
+            val zeroCopyResult = withContext(Dispatchers.IO) {
                 try {
                     val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION
                     ctx.contentResolver.takePersistableUriPermission(uri, takeFlags)
@@ -473,25 +525,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
                 val pfd = try { ctx.contentResolver.openFileDescriptor(uri, "r") } catch (_: Throwable) { null }
                 val sizeBytes = pfd?.statSize ?: 0L
+                val canOpenPfd = pfd != null
                 try { pfd?.close() } catch (_: Throwable) { }
+                if (canOpenPfd) sizeBytes else -1L
+            }
 
-                val custom = ModelCatalog.createCustomModelFromDoc(displayName, sizeBytes, uri)
-                withContext(Dispatchers.Main) {
-                    refreshCustomModels()
-                    selectModel(custom)
-                    status = "Imported $displayName (zero-copy). Ready to load."
+            if (zeroCopyResult >= 0L) {
+                val custom = ModelCatalog.createCustomModelFromDoc(displayName, zeroCopyResult, uri)
+                withContext(Dispatchers.IO) {
+                    val existing = AppPreferences.getImportedSafModels(ctx).filterNot { it.id == custom.id }
+                    AppPreferences.saveImportedSafModels(ctx, listOf(custom) + existing)
                 }
+                refreshCustomModels()
+                selectModel(custom)
+                status = "Imported $displayName (zero-copy). Ready to load."
             } else {
                 val result = ModelDownloader.importUri(ctx, uri, displayName)
-                withContext(Dispatchers.Main) {
-                    result.onSuccess { importedFile ->
-                        refreshCustomModels()
-                        val custom = ModelCatalog.createCustomModel(importedFile)
-                        selectModel(custom)
-                        status = "Imported ${importedFile.name}. Ready to load."
-                    }.onFailure { err ->
-                        status = "Failed to import: ${err.message}"
-                    }
+                result.onSuccess { importedFile ->
+                    refreshCustomModels()
+                    val custom = ModelCatalog.createCustomModel(importedFile)
+                    selectModel(custom)
+                    status = "Imported ${importedFile.name}. Ready to load."
+                }.onFailure { err ->
+                    status = "Failed to import: ${err.message}"
                 }
             }
         }
@@ -531,12 +587,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun reloadModelWithNewSettings() {
         if (busy) return
-        stop()
-        freeModel()
-        loadModelForSelected()
+        viewModelScope.launch {
+            modelMutex.withLock {
+                freeModelLocked()
+                loadModelForSelectedLocked()
+            }
+        }
     }
 
-    private suspend fun loadModelForSelectedSuspend(): Boolean {
+    private suspend fun loadModelForSelectedLocked(): Boolean {
         val m = selectedModel
         if (isModelLoaded) return true
         isLoadingModel = true
@@ -546,8 +605,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val modelPath = withContext(Dispatchers.IO) {
             try {
                 activePfd?.close()
-                activePfd = null
             } catch (_: Throwable) { }
+            activePfd = null
 
             scanManager.resolveModelPath(m) { pfd ->
                 activePfd = pfd
@@ -560,8 +619,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             return false
         }
 
-        if (modelFile == null) {
-            modelFile = File(m.file)
+        if (modelFile == null && m.customUriString == null) {
+            modelFile = File(m.customFilePath ?: modelPath)
         }
 
         val loadResult = inferenceCoordinator.loadModel(
@@ -597,16 +656,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             status = "Ready — ${selectedModel.label} · $backendDesc"
             if (messages.isEmpty()) {
-                messages = listOf(
+                val welcome = listOf(
                     ChatMsg(
                         role = "assistant",
                         text = "Ready! Running ${selectedModel.label} offline on your device ($backendDesc). Ask me anything."
                     )
                 )
-                ChatHistoryStorage.saveMessages(getApplication(), messages)
+                messages = welcome
+                persistMessagesAsync(welcome)
             }
             return true
         } else {
+            try { activePfd?.close() } catch (_: Throwable) { }
+            activePfd = null
             status = loadResult.errorMessage ?: "Could not load model."
             return false
         }
@@ -615,7 +677,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadModelForSelected() {
         if (busy) return
         viewModelScope.launch {
-            loadModelForSelectedSuspend()
+            modelMutex.withLock {
+                loadModelForSelectedLocked()
+            }
+        }
+    }
+
+    private fun persistMessagesAsync(snapshot: List<ChatMsg>) {
+        val ctx = getApplication<Application>()
+        ioScope.launch {
+            ChatHistoryStorage.saveMessages(ctx, snapshot)
         }
     }
 
@@ -623,13 +694,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val text = userText.trim()
         if (text.isEmpty() || busy) return
 
-        messages = messages + ChatMsg(role = "user", text = text)
-        ChatHistoryStorage.saveMessages(getApplication(), messages)
+        val updatedWithUser = messages + ChatMsg(role = "user", text = text)
+        messages = updatedWithUser
+        persistMessagesAsync(updatedWithUser)
         streamingText = ""
         isGenerating = true
 
         val activeSystemPrompt = if (systemPromptEnabled && systemPrompt.isNotBlank()) systemPrompt.trim() else ""
-        val history = messages.dropLast(1).takeLast(8).map { it.role to it.text }
+        val history = updatedWithUser.dropLast(1).takeLast(8).map { it.role to it.text }
         val prompt = LlamaBridge.buildPrompt(
             family = selectedModel.family,
             modelFileName = selectedModel.file,
@@ -639,90 +711,115 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         genJob = viewModelScope.launch {
-            if (!isModelLoaded) {
-                userEjectedModel = false
-                val loaded = loadModelForSelectedSuspend()
-                if (!loaded) {
+            val tokenChannel = Channel<String>(Channel.UNLIMITED)
+            val collectorJob = launch {
+                for (piece in tokenChannel) {
+                    if (!isGenerating) break
+                    streamingText += piece
+                }
+            }
+
+            try {
+                val outResult = modelMutex.withLock {
+                    if (!isModelLoaded) {
+                        userEjectedModel = false
+                        val loaded = loadModelForSelectedLocked()
+                        if (!loaded) {
+                            return@withLock null
+                        }
+                    }
+
+                    status = "Thinking on-device…"
+                    val startTime = System.currentTimeMillis()
+                    var firstTokenTime = 0L
+                    var tokenCount = 0
+                    var reportedTps: Float? = null
+                    var reportedTtft: Long? = null
+
+                    val out = inferenceCoordinator.generateStreaming(
+                        prompt = prompt,
+                        maxTokens = maxTokens,
+                        temp = temperature,
+                        topP = topP,
+                        repeatPenalty = repeatPenalty,
+                        speculative = speculativeDecoding,
+                        onMetrics = { tps, ttft ->
+                            reportedTps = tps
+                            reportedTtft = ttft
+                        },
+                        onToken = { piece ->
+                            if (tokenCount == 0) {
+                                firstTokenTime = System.currentTimeMillis()
+                            }
+                            tokenCount++
+                            tokenChannel.trySend(piece)
+                        }
+                    )
+
+                    val totalElapsedSec = (System.currentTimeMillis() - startTime) / 1000.0
+                    val ttftMs = reportedTtft ?: if (firstTokenTime > 0) (firstTokenTime - startTime) else null
+                    val decodeDurationSec = if (firstTokenTime > 0) (System.currentTimeMillis() - firstTokenTime) / 1000.0 else totalElapsedSec
+                    val decodeTokens = if (tokenCount > 1) tokenCount - 1 else tokenCount
+
+                    val speedInfo = when {
+                        reportedTps != null && reportedTps!! > 0f -> {
+                            if (ttftMs != null && ttftMs > 0) {
+                                String.format(Locale.US, "%.1f tok/s · TTFT %dms", reportedTps!!, ttftMs)
+                            } else {
+                                String.format(Locale.US, "%.1f tok/s", reportedTps!!)
+                            }
+                        }
+                        tokenCount > 0 && decodeDurationSec > 0.05 -> {
+                            val tokPerSec = decodeTokens / decodeDurationSec
+                            if (ttftMs != null && ttftMs > 0) {
+                                String.format(Locale.US, "%.1f tok/s · TTFT %dms", tokPerSec, ttftMs)
+                            } else {
+                                String.format(Locale.US, "%.1f tok/s", tokPerSec)
+                            }
+                        }
+                        else -> null
+                    }
+                    out to speedInfo
+                }
+
+                tokenChannel.close()
+                collectorJob.join()
+
+                if (outResult == null) {
                     isGenerating = false
                     return@launch
                 }
-            }
 
-            status = "Thinking on-device…"
-            val startTime = System.currentTimeMillis()
-            var firstTokenTime = 0L
-            var tokenCount = 0
-            var reportedTps: Float? = null
-            var reportedTtft: Long? = null
-
-            val out = inferenceCoordinator.generateStreaming(
-                prompt = prompt,
-                maxTokens = maxTokens,
-                temp = temperature,
-                topP = topP,
-                repeatPenalty = repeatPenalty,
-                speculative = speculativeDecoding,
-                onMetrics = { tps, ttft ->
-                    reportedTps = tps
-                    reportedTtft = ttft
-                },
-                onToken = { piece ->
-                    if (tokenCount == 0) {
-                        firstTokenTime = System.currentTimeMillis()
-                    }
-                    tokenCount++
-                    viewModelScope.launch(Dispatchers.Main) {
-                        streamingText += piece
-                    }
+                val (out, speedInfo) = outResult
+                val final = out.ifBlank { streamingText }.trim()
+                if (isGenerating) {
+                    val updated = messages + ChatMsg(
+                        role = "assistant",
+                        text = final.ifEmpty { "(no response)" },
+                        speedStats = speedInfo
+                    )
+                    messages = updated
+                    persistMessagesAsync(updated)
+                    status = "Ready — 100% offline"
                 }
-            )
-
-            val final = out.ifBlank { streamingText }.trim()
-            val totalElapsedSec = (System.currentTimeMillis() - startTime) / 1000.0
-            val ttftMs = reportedTtft ?: if (firstTokenTime > 0) (firstTokenTime - startTime) else null
-            val decodeDurationSec = if (firstTokenTime > 0) (System.currentTimeMillis() - firstTokenTime) / 1000.0 else totalElapsedSec
-            val decodeTokens = if (tokenCount > 1) tokenCount - 1 else tokenCount
-
-            val speedInfo = when {
-                reportedTps != null && reportedTps!! > 0f -> {
-                    if (ttftMs != null && ttftMs > 0) {
-                        String.format(Locale.US, "%.1f tok/s · TTFT %dms", reportedTps!!, ttftMs)
-                    } else {
-                        String.format(Locale.US, "%.1f tok/s", reportedTps!!)
-                    }
-                }
-                tokenCount > 0 && decodeDurationSec > 0.05 -> {
-                    val tokPerSec = decodeTokens / decodeDurationSec
-                    if (ttftMs != null && ttftMs > 0) {
-                        String.format(Locale.US, "%.1f tok/s · TTFT %dms", tokPerSec, ttftMs)
-                    } else {
-                        String.format(Locale.US, "%.1f tok/s", tokPerSec)
-                    }
-                }
-                else -> null
+            } finally {
+                tokenChannel.close()
+                collectorJob.cancel()
+                streamingText = ""
+                isGenerating = false
             }
-
-            if (isGenerating) {
-                messages = messages + ChatMsg(
-                    role = "assistant",
-                    text = final.ifEmpty { "(no response)" },
-                    speedStats = speedInfo
-                )
-                ChatHistoryStorage.saveMessages(getApplication(), messages)
-                status = "Ready — 100% offline"
-            }
-            streamingText = ""
-            isGenerating = false
         }
     }
 
     fun stop() {
-        genJob?.cancel()
-        inferenceCoordinator.requestStop()
         isGenerating = false
+        inferenceCoordinator.requestStop()
+        genJob?.cancel()
+        genJob = null
         if (streamingText.isNotBlank()) {
-            messages = messages + ChatMsg(role = "assistant", text = streamingText.trim() + " (stopped)")
-            ChatHistoryStorage.saveMessages(getApplication(), messages)
+            val updated = messages + ChatMsg(role = "assistant", text = streamingText.trim() + " (stopped)")
+            messages = updated
+            persistMessagesAsync(updated)
         }
         streamingText = ""
         status = "Generation stopped."
@@ -731,39 +828,56 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun clearChat() {
         stop()
         messages = emptyList()
-        ChatHistoryStorage.clear(getApplication())
-        inferenceCoordinator.resetContext()
+        val ctx = getApplication<Application>()
+        ioScope.launch {
+            ChatHistoryStorage.clear(ctx)
+        }
+        viewModelScope.launch {
+            modelMutex.withLock {
+                inferenceCoordinator.resetContext()
+            }
+        }
         status = "Conversation cleared & context cache reset."
     }
 
     fun deleteModel(model: LfmModel) {
-        stop()
-        freeModel()
+        if (isGenerating) stop()
         val ctx = getApplication<Application>()
-        try {
-            if (model.customUriString != null) {
-                val uri = Uri.parse(model.customUriString)
-                DocumentFile.fromSingleUri(ctx, uri)?.delete()
-            } else if (model.customFilePath != null) {
-                File(model.customFilePath!!).delete()
-            } else {
-                val target = GgufScanner.destFile(ctx, model)
-                if (target.exists()) target.delete()
+        viewModelScope.launch {
+            modelMutex.withLock {
+                if (selectedModel.id == model.id) {
+                    freeModelLocked()
+                    modelFile = null
+                }
+                withContext(Dispatchers.IO) {
+                    try {
+                        if (model.customUriString != null) {
+                            val remaining = AppPreferences.getImportedSafModels(ctx).filterNot { it.id == model.id }
+                            AppPreferences.saveImportedSafModels(ctx, remaining)
+                            val uri = Uri.parse(model.customUriString)
+                            try {
+                                ctx.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            } catch (_: Throwable) { }
+                        } else if (model.customFilePath != null) {
+                            File(model.customFilePath!!).delete()
+                        } else {
+                            val target = GgufScanner.destFile(ctx, model)
+                            if (target.exists()) target.delete()
+                        }
+                    } catch (_: Throwable) { }
+                }
+                refreshLocalState()
+                status = "Model removed."
             }
-        } catch (_: Throwable) { }
-        modelFile = null
-        refreshLocalState()
-        status = "Model file deleted to free space."
+        }
     }
 
-    private fun freeModel() {
-        viewModelScope.launch {
-            inferenceCoordinator.freeModel()
-            try {
-                activePfd?.close()
-                activePfd = null
-            } catch (_: Throwable) { }
-        }
+    private suspend fun freeModelLocked() {
+        inferenceCoordinator.freeModel()
+        try {
+            activePfd?.close()
+        } catch (_: Throwable) { }
+        activePfd = null
     }
 
     fun runSocBenchmark() {
@@ -779,136 +893,140 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         benchmarkStatus = "Initializing SoC benchmark..."
 
         viewModelScope.launch {
-            try {
-                inferenceCoordinator.freeModel()
+            modelMutex.withLock {
+                try {
+                    freeModelLocked()
 
-                val modelPath = withContext(Dispatchers.IO) {
-                    scanManager.resolveModelPath(m) { pfd -> activePfd = pfd }
-                } ?: run {
-                    benchmarkStatus = "Failed to locate model file."
-                    isBenchmarking = false
-                    return@launch
-                }
-
-                val testPrompt = LlamaBridge.buildPrompt(
-                    family = m.family,
-                    modelFileName = m.file,
-                    system = "Be brief.",
-                    history = emptyList(),
-                    user = "Name three planets in our solar system."
-                )
-
-                // 1. Benchmark CPU (KleidiAI NEON)
-                benchmarkStatus = "Phase 1/2: Benchmarking CPU (KleidiAI NEON)..."
-                var cpuTps = 0f
-                var cpuTtft = 0L
-
-                val cpuLoad = inferenceCoordinator.loadModel(
-                    modelPath = modelPath,
-                    contextWindowSize = 512,
-                    cpuThreads = calculateInferenceThreads(),
-                    cpuThreadsBatch = calculatePrefillThreads(),
-                    requestedGpuLayers = 0,
-                    kvCacheType = 4
-                )
-
-                if (cpuLoad.isSuccess) {
-                    val startCpu = System.currentTimeMillis()
-                    var firstTokCpu = 0L
-                    var tokCountCpu = 0
-                    inferenceCoordinator.generateStreaming(
-                        prompt = testPrompt,
-                        maxTokens = 32,
-                        temp = 0.1f,
-                        topP = 0.9f,
-                        repeatPenalty = 1.05f,
-                        speculative = false,
-                        onMetrics = { tps, ttft ->
-                            cpuTps = tps
-                            cpuTtft = ttft
-                        },
-                        onToken = {
-                            if (tokCountCpu == 0) firstTokCpu = System.currentTimeMillis()
-                            tokCountCpu++
-                        }
-                    )
-                    if (cpuTps <= 0f && tokCountCpu > 1) {
-                        val dur = (System.currentTimeMillis() - firstTokCpu) / 1000.0
-                        cpuTps = ((tokCountCpu - 1) / dur).toFloat()
-                        cpuTtft = firstTokCpu - startCpu
+                    val modelPath = withContext(Dispatchers.IO) {
+                        scanManager.resolveModelPath(m) { pfd -> activePfd = pfd }
+                    } ?: run {
+                        benchmarkStatus = "Failed to locate model file."
+                        isBenchmarking = false
+                        return@withLock
                     }
-                    inferenceCoordinator.freeModel()
-                }
 
-                // 2. Benchmark GPU (Vulkan)
-                benchmarkStatus = "Phase 2/2: Benchmarking Mali/Adreno GPU (Vulkan)..."
-                var gpuTps: Float? = null
-                var gpuTtft: Long? = null
-
-                val gpuLoad = inferenceCoordinator.loadModel(
-                    modelPath = modelPath,
-                    contextWindowSize = 512,
-                    cpuThreads = calculateInferenceThreads(),
-                    cpuThreadsBatch = calculatePrefillThreads(),
-                    requestedGpuLayers = 32,
-                    kvCacheType = 4
-                )
-
-                if (gpuLoad.isSuccess && gpuLoad.actualGpuLayers > 0) {
-                    val startGpu = System.currentTimeMillis()
-                    var firstTokGpu = 0L
-                    var tokCountGpu = 0
-                    inferenceCoordinator.generateStreaming(
-                        prompt = testPrompt,
-                        maxTokens = 32,
-                        temp = 0.1f,
-                        topP = 0.9f,
-                        repeatPenalty = 1.05f,
-                        speculative = false,
-                        onMetrics = { tps, ttft ->
-                            gpuTps = tps
-                            gpuTtft = ttft
-                        },
-                        onToken = {
-                            if (tokCountGpu == 0) firstTokGpu = System.currentTimeMillis()
-                            tokCountGpu++
-                        }
+                    val testPrompt = LlamaBridge.buildPrompt(
+                        family = m.family,
+                        modelFileName = m.file,
+                        system = "Be brief.",
+                        history = emptyList(),
+                        user = "Name three planets in our solar system."
                     )
-                    if ((gpuTps == null || gpuTps!! <= 0f) && tokCountGpu > 1) {
-                        val dur = (System.currentTimeMillis() - firstTokGpu) / 1000.0
-                        gpuTps = ((tokCountGpu - 1) / dur).toFloat()
-                        gpuTtft = firstTokGpu - startGpu
-                    }
-                    inferenceCoordinator.freeModel()
-                }
 
-                val rec = if (gpuTps != null && gpuTps!! > cpuTps * 1.05f) "GPU" else "CPU"
-                val summary = if (gpuTps != null && gpuTps!! > 0f) {
-                    if (rec == "GPU") {
-                        val ratio = gpuTps!! / maxOf(cpuTps, 0.1f)
-                        String.format(Locale.US, "Vulkan GPU is %.1fx faster than CPU on your device.", ratio)
+                    // 1. Benchmark CPU (KleidiAI NEON)
+                    benchmarkStatus = "Phase 1/2: Benchmarking CPU (KleidiAI NEON)..."
+                    var cpuTps = 0f
+                    var cpuTtft = 0L
+
+                    val cpuLoad = inferenceCoordinator.loadModel(
+                        modelPath = modelPath,
+                        contextWindowSize = 512,
+                        cpuThreads = calculateInferenceThreads(),
+                        cpuThreadsBatch = calculatePrefillThreads(),
+                        requestedGpuLayers = 0,
+                        kvCacheType = 4
+                    )
+
+                    if (cpuLoad.isSuccess) {
+                        val startCpu = System.currentTimeMillis()
+                        var firstTokCpu = 0L
+                        var tokCountCpu = 0
+                        inferenceCoordinator.generateStreaming(
+                            prompt = testPrompt,
+                            maxTokens = 32,
+                            temp = 0.1f,
+                            topP = 0.9f,
+                            repeatPenalty = 1.05f,
+                            speculative = false,
+                            onMetrics = { tps, ttft ->
+                                cpuTps = tps
+                                cpuTtft = ttft
+                            },
+                            onToken = {
+                                if (tokCountCpu == 0) firstTokCpu = System.currentTimeMillis()
+                                tokCountCpu++
+                            }
+                        )
+                        if (cpuTps <= 0f && tokCountCpu > 1) {
+                            val dur = (System.currentTimeMillis() - firstTokCpu) / 1000.0
+                            cpuTps = ((tokCountCpu - 1) / dur).toFloat()
+                            cpuTtft = firstTokCpu - startCpu
+                        }
+                        inferenceCoordinator.freeModel()
+                    }
+
+                    // 2. Benchmark GPU (Vulkan)
+                    benchmarkStatus = "Phase 2/2: Benchmarking GPU (Vulkan)..."
+                    var gpuTps: Float? = null
+                    var gpuTtft: Long? = null
+
+                    val gpuLoad = inferenceCoordinator.loadModel(
+                        modelPath = modelPath,
+                        contextWindowSize = 512,
+                        cpuThreads = calculateInferenceThreads(),
+                        cpuThreadsBatch = calculatePrefillThreads(),
+                        requestedGpuLayers = 64,
+                        kvCacheType = 4
+                    )
+
+                    if (gpuLoad.isSuccess && gpuLoad.actualGpuLayers > 0) {
+                        val startGpu = System.currentTimeMillis()
+                        var firstTokGpu = 0L
+                        var tokCountGpu = 0
+                        inferenceCoordinator.generateStreaming(
+                            prompt = testPrompt,
+                            maxTokens = 32,
+                            temp = 0.1f,
+                            topP = 0.9f,
+                            repeatPenalty = 1.05f,
+                            speculative = false,
+                            onMetrics = { tps, ttft ->
+                                gpuTps = tps
+                                gpuTtft = ttft
+                            },
+                            onToken = {
+                                if (tokCountGpu == 0) firstTokGpu = System.currentTimeMillis()
+                                tokCountGpu++
+                            }
+                        )
+                        if ((gpuTps == null || gpuTps!! <= 0f) && tokCountGpu > 1) {
+                            val dur = (System.currentTimeMillis() - firstTokGpu) / 1000.0
+                            gpuTps = ((tokCountGpu - 1) / dur).toFloat()
+                            gpuTtft = firstTokGpu - startGpu
+                        }
+                        inferenceCoordinator.freeModel()
+                    }
+
+                    val rec = if (gpuTps != null && gpuTps!! > cpuTps * 1.05f) "GPU" else "CPU"
+                    val summary = if (gpuTps != null && gpuTps!! > 0f) {
+                        if (rec == "GPU") {
+                            val ratio = gpuTps!! / maxOf(cpuTps, 0.1f)
+                            String.format(Locale.US, "Vulkan GPU is %.1fx faster than CPU on your device.", ratio)
+                        } else {
+                            val ratio = cpuTps / maxOf(gpuTps!!, 0.1f)
+                            String.format(Locale.US, "CPU with KleidiAI is %.1fx faster than GPU on this chipset.", ratio)
+                        }
                     } else {
-                        val ratio = cpuTps / maxOf(gpuTps!!, 0.1f)
-                        String.format(Locale.US, "CPU with KleidiAI is %.1fx faster than GPU on this chipset.", ratio)
+                        "GPU acceleration unavailable on this device; CPU with KleidiAI is optimal."
                     }
-                } else {
-                    "GPU acceleration unavailable on this device; CPU with KleidiAI is optimal."
-                }
 
-                benchmarkResult = BenchmarkResult(
-                    cpuTokPerSec = cpuTps,
-                    cpuTtftMs = cpuTtft,
-                    gpuTokPerSec = gpuTps,
-                    gpuTtftMs = gpuTtft,
-                    recommendedBackend = rec,
-                    summary = summary
-                )
-                benchmarkStatus = "Benchmark completed!"
-            } catch (e: Throwable) {
-                benchmarkStatus = "Benchmark error: ${e.message}"
-            } finally {
-                isBenchmarking = false
-                loadModelForSelectedSuspend()
+                    benchmarkResult = BenchmarkResult(
+                        cpuTokPerSec = cpuTps,
+                        cpuTtftMs = cpuTtft,
+                        gpuTokPerSec = gpuTps,
+                        gpuTtftMs = gpuTtft,
+                        recommendedBackend = rec,
+                        summary = summary
+                    )
+                    benchmarkStatus = "Benchmark completed!"
+                } catch (e: Throwable) {
+                    benchmarkStatus = "Benchmark error: ${e.message}"
+                } finally {
+                    try { activePfd?.close() } catch (_: Throwable) { }
+                    activePfd = null
+                    isBenchmarking = false
+                    loadModelForSelectedLocked()
+                }
             }
         }
     }
@@ -919,7 +1037,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun getDeviceRamInfo(): String {
+    fun refreshDeviceRamInfo() {
+        ioScope.launch {
+            val info = queryDeviceRamInfo()
+            withContext(Dispatchers.Main) {
+                deviceRamInfo = info
+            }
+        }
+    }
+
+    private fun queryDeviceRamInfo(): String {
         return try {
             val actManager = getApplication<Application>().getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val memInfo = ActivityManager.MemoryInfo()
@@ -933,7 +1060,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        freeModel()
+        inferenceCoordinator.requestStop()
+        genJob?.cancel()
+        directDownloadJob?.cancel()
+        val pfdToClose = activePfd
+        activePfd = null
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                inferenceCoordinator.freeModel()
+                pfdToClose?.close()
+            } catch (_: Throwable) { }
+            ioScope.cancel()
+        }
         super.onCleared()
     }
 }

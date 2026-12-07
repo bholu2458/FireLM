@@ -1,21 +1,16 @@
 package com.lfmlocal.app.ui
 
 import android.Manifest
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,8 +19,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -39,8 +32,8 @@ import com.lfmlocal.app.ui.components.ModelCard
 import com.lfmlocal.app.ui.components.StoragePermissionBanner
 import com.lfmlocal.app.ui.theme.*
 import com.lfmlocal.core.download.ModelDownloader
-import com.lfmlocal.core.model.LfmModel
 import com.lfmlocal.core.model.ModelCatalog
+import com.lfmlocal.core.storage.GgufScanner
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,17 +88,17 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         uri?.let {
-            val name = getFileNameFromUri(ctx, it) ?: "imported_model.gguf"
+            val name = GgufScanner.getFileNameFromUri(ctx, it) ?: "imported_model.gguf"
             vm.importCustomGguf(it, name)
         }
     }
 
     Scaffold(
-        containerColor = CarbonCanvas,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             Surface(
-                color = ConsoleSlate,
-                border = BorderStroke(1.dp, ConsoleBorder),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shadowElevation = 6.dp
             ) {
                 Row(
@@ -119,7 +112,7 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back to Playground",
-                            tint = TextPrimary
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
@@ -130,12 +123,12 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                             text = "Model Management Console",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "llama.cpp Engine · Mali GPU Acceleration",
+                            text = "llama.cpp Engine · Vulkan GPU Acceleration",
                             style = TelemetryMicroStyle,
-                            color = PhosphorCyanDim
+                            color = MaterialTheme.colorScheme.tertiary
                         )
                     }
 
@@ -143,8 +136,8 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                     Surface(
                         onClick = { filePicker.launch(arrayOf("*/*")) },
                         shape = RoundedCornerShape(8.dp),
-                        color = InsetField,
-                        border = BorderStroke(1.dp, ConsoleBorderStrong)
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -153,7 +146,7 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                             Icon(
                                 Icons.Default.Add,
                                 contentDescription = null,
-                                tint = PhosphorCyan,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(Modifier.width(4.dp))
@@ -161,7 +154,7 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                                 text = "IMPORT",
                                 style = TelemetryMicroStyle,
                                 fontWeight = FontWeight.Bold,
-                                color = PhosphorCyan
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -181,8 +174,8 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
             item {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = InsetField,
-                    border = BorderStroke(1.dp, ConsoleBorder),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     shadowElevation = 2.dp
                 ) {
                     Column(
@@ -196,14 +189,14 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = PhosphorCyanContainer,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         Icons.Default.Storage,
                                         contentDescription = null,
-                                        tint = PhosphorCyan,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -216,28 +209,28 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                                     text = "SYSTEM MEMORY & STORAGE HUD",
                                     style = TelemetryMicroStyle,
                                     fontWeight = FontWeight.Bold,
-                                    color = TextMuted
+                                    color = MaterialTheme.colorScheme.tertiary
                                 )
                                 Spacer(Modifier.height(1.dp))
                                 Text(
                                     text = "${String.format("%,d", storageMb)} MB Free Storage",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
 
                             // VRAM Residency readout
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = if (vm.isModelLoaded) MatrixEmeraldContainer else ConsoleHighlight,
-                                border = BorderStroke(1.dp, if (vm.isModelLoaded) MatrixEmerald.copy(alpha = 0.4f) else ConsoleBorderSubtle)
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
                                 Text(
                                     text = if (vm.isModelLoaded) "VRAM ACTIVE" else "0 MB VRAM",
                                     style = TelemetryMicroStyle.copy(fontSize = 8.5.sp),
                                     fontWeight = FontWeight.Bold,
-                                    color = if (vm.isModelLoaded) MatrixEmerald else TextMuted,
+                                    color = if (vm.isModelLoaded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
@@ -254,12 +247,12 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                             Text(
                                 text = "Device Memory:",
                                 style = TelemetryMicroStyle,
-                                color = TextSecondary
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = vm.getDeviceRamInfo(),
+                                text = vm.deviceRamInfo,
                                 style = TelemetryMetricStyle,
-                                color = MatrixEmerald
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -300,10 +293,10 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                         Surface(
                             onClick = { selectedFilter = filterTag },
                             shape = RoundedCornerShape(8.dp),
-                            color = if (isFilterSelected) InsetField else ConsoleSlate,
+                            color = if (isFilterSelected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
                             border = BorderStroke(
                                 1.dp,
-                                if (isFilterSelected) SolarAmber else ConsoleBorderSubtle
+                                if (isFilterSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                             ),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -315,7 +308,7 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                                     text = filterTag,
                                     style = TelemetryMicroStyle,
                                     fontWeight = if (isFilterSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isFilterSelected) SolarAmber else TextSecondary
+                                    color = if (isFilterSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -341,7 +334,7 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                         Icon(
                             Icons.Default.FolderSpecial,
                             contentDescription = null,
-                            tint = WorkstationViolet,
+                            tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(6.dp))
@@ -349,19 +342,19 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                             text = "CUSTOM & LOCAL MODELS (/Download/FireLM)",
                             style = TelemetryMicroStyle,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
                         Surface(
                             shape = RoundedCornerShape(4.dp),
-                            color = InsetField,
-                            border = BorderStroke(1.dp, ConsoleBorderSubtle)
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Text(
                                 text = "${visibleCustomModels.size} FOUND",
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 style = TelemetryMicroStyle.copy(fontSize = 9.sp),
-                                color = if (visibleCustomModels.isNotEmpty()) MatrixEmerald else TextMuted,
+                                color = if (visibleCustomModels.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -380,8 +373,8 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                     item {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = ConsoleSlate,
-                            border = BorderStroke(1.dp, ConsoleBorderSubtle)
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -395,7 +388,7 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                                     else
                                         "No custom models detected in /Download/FireLM yet.\nDrop any .gguf file into Download/FireLM and tap Sync.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = TextMuted,
+                                    color = MaterialTheme.colorScheme.tertiary,
                                     textAlign = TextAlign.Center
                                 )
                             }
@@ -416,7 +409,7 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                         Icon(
                             Icons.Default.AutoAwesome,
                             contentDescription = null,
-                            tint = PhosphorCyan,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(6.dp))
@@ -424,7 +417,7 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
                             text = if (selectedFilter == "THINKING") "THINKING & REASONING MODELS" else "AI MODEL CATALOG",
                             style = TelemetryMicroStyle,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -449,16 +442,4 @@ fun ModelsScreen(vm: ChatViewModel, onBack: () -> Unit) {
             }
         }
     }
-}
-
-private fun getFileNameFromUri(context: Context, uri: Uri): String? {
-    if (uri.scheme == "content") {
-        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index != -1) return cursor.getString(index)
-            }
-        }
-    }
-    return uri.path?.substringAfterLast('/')
 }

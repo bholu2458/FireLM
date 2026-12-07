@@ -50,6 +50,9 @@ object LlamaBridge {
         user: String
     ): String {
         return when {
+            family.equals("DeepSeek", ignoreCase = true) || modelFileName.contains("deepseek", ignoreCase = true) -> {
+                buildDeepSeekR1Prompt(system, history, user)
+            }
             family.equals("Meta", ignoreCase = true) || modelFileName.contains("llama-3", ignoreCase = true) -> {
                 buildLlama3Prompt(system, history, user)
             }
@@ -58,6 +61,10 @@ object LlamaBridge {
             }
             family.equals("Google", ignoreCase = true) || modelFileName.contains("gemma", ignoreCase = true) -> {
                 buildGemmaPrompt(system, history, user)
+            }
+            family.equals("Alibaba", ignoreCase = true) || modelFileName.contains("qwen", ignoreCase = true) ||
+                family.equals("Hugging Face", ignoreCase = true) || modelFileName.contains("smollm", ignoreCase = true) -> {
+                buildChatMlPrompt(system, history, user)
             }
             family.equals("Mistral", ignoreCase = true) || modelFileName.contains("mistral", ignoreCase = true) ||
                 modelFileName.contains("mixtral", ignoreCase = true) || modelFileName.contains("llama-2", ignoreCase = true) ||
@@ -79,8 +86,7 @@ object LlamaBridge {
                 modelFileName.contains("baichuan", ignoreCase = true) -> {
                 buildChatGlmPrompt(system, history, user)
             }
-            family.equals("DeepSeek", ignoreCase = true) || modelFileName.contains("deepseek", ignoreCase = true) ||
-                modelFileName.contains("r1", ignoreCase = true) -> {
+            modelFileName.contains("r1", ignoreCase = true) -> {
                 buildDeepSeekR1Prompt(system, history, user)
             }
             else -> {
@@ -139,7 +145,23 @@ object LlamaBridge {
         return sb.toString()
     }
 
-    /** ChatML template (Qwen 2.5, DeepSeek R1, SmolLM2, Liquid AI LFM2):
+    /** Standard ChatML template (Qwen 2.5, SmolLM2) without LFM2's <|startoftext|> */
+    fun buildChatMlPrompt(system: String, history: List<Pair<String, String>>, user: String): String {
+        val sb = StringBuilder()
+        if (system.isNotBlank()) {
+            sb.append("<|im_start|>system\n").append(system.trim()).append("<|im_end|>\n")
+        }
+        for ((role, text) in history) {
+            val r = if (role == "assistant") "assistant" else "user"
+            sb.append("<|im_start|>").append(r).append("\n")
+                .append(sanitize(text.trim())).append("<|im_end|>\n")
+        }
+        sb.append("<|im_start|>user\n").append(sanitize(user.trim())).append("<|im_end|>\n")
+        sb.append("<|im_start|>assistant\n")
+        return sb.toString()
+    }
+
+    /** ChatML template (Liquid AI LFM2):
      *  <|startoftext|><|im_start|>system\n...<|im_end|>\n<|im_start|>user\n... etc.
      */
     fun buildLfmPrompt(system: String, history: List<Pair<String, String>>, user: String): String {

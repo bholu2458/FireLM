@@ -24,8 +24,8 @@ fun DirectorySyncCard(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = InsetField,
-        border = BorderStroke(1.dp, ConsoleBorder),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shadowElevation = 2.dp,
         modifier = modifier
     ) {
@@ -40,14 +40,14 @@ fun DirectorySyncCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = PhosphorCyanContainer,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Default.FolderOpen,
                             contentDescription = null,
-                            tint = PhosphorCyan,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -60,28 +60,28 @@ fun DirectorySyncCard(
                         text = "NEURAL STORAGE DIRECTORY",
                         style = TelemetryMicroStyle,
                         fontWeight = FontWeight.Bold,
-                        color = TextMuted
+                        color = MaterialTheme.colorScheme.tertiary
                     )
                     Spacer(Modifier.height(1.dp))
                     Text(
                         text = "/Download/FireLM",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
 
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = MatrixEmeraldContainer,
-                    border = BorderStroke(1.dp, MatrixEmerald.copy(alpha = 0.4f))
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Text(
                         text = "ZERO-COPY MMAP",
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         style = TelemetryMicroStyle.copy(fontSize = 8.5.sp),
                         fontWeight = FontWeight.Bold,
-                        color = MatrixEmerald
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -91,7 +91,7 @@ fun DirectorySyncCard(
             Text(
                 text = "Drop any .gguf models or subfolders directly into /Download/FireLM via USB, file manager, or browser. FireLM automatically detects and memory-maps them with zero duplicate storage.",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 17.sp
             )
 
@@ -103,8 +103,8 @@ fun DirectorySyncCard(
                 enabled = !isSyncing,
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ConsoleHighlight,
-                    contentColor = PhosphorCyan
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.primary
                 ),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
             ) {
@@ -112,7 +112,7 @@ fun DirectorySyncCard(
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
                         strokeWidth = 2.dp,
-                        color = PhosphorCyan
+                        color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(

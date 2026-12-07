@@ -11,7 +11,6 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -57,18 +56,11 @@ object ModelDownloader {
         }
 
         // Check if tmp is already 100% complete and valid
-        if (tmp.exists() && isValidGguf(tmp)) {
-            val isTmpComplete = if (model.exactBytes > 0L) {
-                tmp.length() == model.exactBytes || abs(tmp.length() - model.exactBytes) <= 4096L
-            } else {
-                tmp.length() > (model.sizeMb * 1024L * 1024L * 0.9)
-            }
-            if (isTmpComplete) {
-                if (dest.exists()) dest.delete()
-                if (tmp.renameTo(dest)) {
-                    onProgress(DownloadState(dest.length(), dest.length(), done = true))
-                    return@withContext Result.success(dest)
-                }
+        if (tmp.exists() && isValidGguf(tmp) && model.exactBytes > 0L && tmp.length() == model.exactBytes) {
+            if (dest.exists()) dest.delete()
+            if (tmp.renameTo(dest)) {
+                onProgress(DownloadState(dest.length(), dest.length(), done = true))
+                return@withContext Result.success(dest)
             }
         }
 
@@ -138,14 +130,8 @@ object ModelDownloader {
                 // HTTP 416: Range Not Satisfiable
                 if (code == 416) {
                     conn.disconnect()
-                    // Check if file is already completely downloaded
-                    val isFull = if (model.exactBytes > 0L) {
-                        tmp.length() == model.exactBytes || abs(tmp.length() - model.exactBytes) <= 4096L
-                    } else {
-                        tmp.length() >= (model.sizeMb * 1024L * 1024L * 0.95)
-                    }
-
-                    if (isFull && isValidGguf(tmp)) {
+                    // Check if file is already completely downloaded (exact byte match only)
+                    if (model.exactBytes > 0L && tmp.length() == model.exactBytes && isValidGguf(tmp)) {
                         if (dest.exists()) dest.delete()
                         if (tmp.renameTo(dest)) {
                             onProgress(DownloadState(dest.length(), dest.length(), done = true))
@@ -181,22 +167,26 @@ object ModelDownloader {
                     else model.sizeMb * 1024L * 1024L
                 }
 
-                conn.inputStream.use { input ->
-                    FileOutputStream(tmp, isPartial).use { out ->
-                        val buf = ByteArray(256 * 1024)
-                        var lastEmit = System.currentTimeMillis()
-                        while (currentCoroutineContext().isActive) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            downloaded += n
-                            val now = System.currentTimeMillis()
-                            if (now - lastEmit > 150) {
-                                lastEmit = now
-                                onProgress(DownloadState(downloaded, total))
+                try {
+                    conn.inputStream.use { input ->
+                        FileOutputStream(tmp, isPartial).use { out ->
+                            val buf = ByteArray(256 * 1024)
+                            var lastEmit = System.currentTimeMillis()
+                            while (currentCoroutineContext().isActive) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                downloaded += n
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmit > 150) {
+                                    lastEmit = now
+                                    onProgress(DownloadState(downloaded, total))
+                                }
                             }
                         }
                     }
+                } finally {
+                    conn.disconnect()
                 }
 
                 if (!currentCoroutineContext().isActive) {

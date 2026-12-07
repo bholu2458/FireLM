@@ -12,6 +12,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +31,32 @@ fun DiagnosticsBottomSheet(
     vm: ChatViewModel,
     onDismiss: () -> Unit
 ) {
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("Clear Chat History?") },
+            text = { Text("This deletes all saved conversation messages and resets the KV cache.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirm = false
+                        vm.clearChat()
+                        onDismiss()
+                    }
+                ) {
+                    Text("Clear", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -155,7 +185,7 @@ fun DiagnosticsBottomSheet(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Mali GPU (Vulkan)",
+                                text = "Vulkan GPU",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (isGpu) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (isGpu) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
@@ -197,22 +227,80 @@ fun DiagnosticsBottomSheet(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "${vm.gpuLayers} / 32",
+                            text = "${vm.gpuLayers} / 64",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.tertiary
                         )
                     }
                     Slider(
-                        value = vm.gpuLayers.toFloat(),
+                        value = vm.gpuLayers.coerceIn(1, 64).toFloat(),
                         onValueChange = { vm.selectGpuOffloadLayers(it.toInt()) },
-                        valueRange = 1f..32f,
-                        steps = 30,
+                        valueRange = 1f..64f,
+                        steps = 62,
                         colors = SliderDefaults.colors(
                             thumbColor = MaterialTheme.colorScheme.primary,
                             activeTrackColor = MaterialTheme.colorScheme.primary,
                             inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant
                         )
                     )
+                }
+            }
+
+            // Context Window Allocator
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "CONTEXT WINDOW",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "${vm.contextWindowSize} tokens",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp)
+                    ) {
+                        listOf(
+                            2048 to "2K (Fast)",
+                            4096 to "4K (Balanced)",
+                            8192 to "8K (Long)"
+                        ).forEach { (ctxSize, label) ->
+                            val isSelected = vm.contextWindowSize == ctxSize
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (isSelected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
+                                    .clickable { vm.selectContextSize(ctxSize) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -342,6 +430,7 @@ fun DiagnosticsBottomSheet(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
                         // CPU Decode Threads
+                        val maxCores = maxOf(2, Runtime.getRuntime().availableProcessors())
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -366,10 +455,10 @@ fun DiagnosticsBottomSheet(
                                 color = MaterialTheme.colorScheme.tertiary
                             )
                             Slider(
-                                value = vm.cpuThreads.toFloat(),
+                                value = vm.cpuThreads.coerceIn(1, maxCores).toFloat(),
                                 onValueChange = { vm.selectThreads(it.toInt()) },
-                                valueRange = 1f..8f,
-                                steps = 6,
+                                valueRange = 1f..maxCores.toFloat(),
+                                steps = maxOf(0, maxCores - 2),
                                 colors = SliderDefaults.colors(
                                     thumbColor = MaterialTheme.colorScheme.primary,
                                     activeTrackColor = MaterialTheme.colorScheme.primary,
@@ -572,34 +661,74 @@ fun DiagnosticsBottomSheet(
                 }
             }
 
-            // Generation Creativity (Temperature)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Generation Sampling Parameters
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Creativity (Temperature)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = "SAMPLING PARAMETERS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        fontWeight = FontWeight.SemiBold
                     )
-                    Text(
-                        text = String.format(java.util.Locale.US, "%.2f", vm.temperature),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.tertiary
-                    )
+                    TextButton(
+                        onClick = {
+                            vm.updateTemperature(0.7f)
+                            vm.updateMaxTokens(512)
+                            vm.updateTopP(0.95f)
+                            vm.updateRepeatPenalty(1.05f)
+                        },
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text(
+                            text = "Reset Defaults",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
-                Slider(
+
+                // Temperature
+                SheetParameterSlider(
+                    label = "Creativity (Temperature)",
+                    valueText = String.format(java.util.Locale.US, "%.2f", vm.temperature),
                     value = vm.temperature,
-                    onValueChange = { vm.updateTemperature(it) },
-                    valueRange = 0.0f..1.2f,
-                    steps = 11,
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                        inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant
-                    )
+                    range = 0.0f..1.5f,
+                    steps = 14,
+                    onValueChange = { vm.updateTemperature(it) }
+                )
+
+                // Max Tokens
+                SheetParameterSlider(
+                    label = "Max Generation Tokens",
+                    valueText = "${vm.maxTokens} tok",
+                    value = vm.maxTokens.toFloat(),
+                    range = 64f..2048f,
+                    steps = 15,
+                    onValueChange = { vm.updateMaxTokens(it.toInt()) }
+                )
+
+                // Top-P
+                SheetParameterSlider(
+                    label = "Nucleus Sampling (Top-P)",
+                    valueText = String.format(java.util.Locale.US, "%.2f", vm.topP),
+                    value = vm.topP,
+                    range = 0.1f..1.0f,
+                    steps = 8,
+                    onValueChange = { vm.updateTopP(it) }
+                )
+
+                // Repeat Penalty
+                SheetParameterSlider(
+                    label = "Repetition Penalty",
+                    valueText = String.format(java.util.Locale.US, "%.2f", vm.repeatPenalty),
+                    value = vm.repeatPenalty,
+                    range = 1.0f..1.5f,
+                    steps = 9,
+                    onValueChange = { vm.updateRepeatPenalty(it) }
                 )
             }
 
@@ -674,10 +803,7 @@ fun DiagnosticsBottomSheet(
 
             // Clear Chat History Button
             Surface(
-                onClick = {
-                    vm.clearChat()
-                    onDismiss()
-                },
+                onClick = { showClearConfirm = true },
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -705,11 +831,51 @@ fun DiagnosticsBottomSheet(
 
             // Whisper-quiet hardware caption
             Text(
-                text = "FireLM on-device engine · ${vm.getDeviceRamInfo()} · 100% private in Airplane Mode",
+                text = "FireLM on-device engine · ${vm.deviceRamInfo} · 100% private in Airplane Mode",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.tertiary,
                 modifier = Modifier.padding(bottom = 12.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun SheetParameterSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    onValueChange: (Float) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.tertiary
+            )
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = range,
+            steps = steps,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant
+            )
+        )
     }
 }

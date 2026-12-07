@@ -12,6 +12,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +31,31 @@ fun ChatTopBar(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("Start New Chat?") },
+            text = { Text("This will clear the current conversation history and reset the KV context cache.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirm = false
+                        vm.clearChat()
+                    }
+                ) {
+                    Text("Clear", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxWidth()
@@ -53,7 +82,32 @@ fun ChatTopBar(
             }
 
             // Center: Minimalist Model Selector Capsule
-            Surface(
+            var showClearConfirm by remember { mutableStateOf(false) }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("Start New Chat?") },
+            text = { Text("This will clear the current conversation history and reset the KV context cache.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirm = false
+                        vm.clearChat()
+                    }
+                ) {
+                    Text("Clear", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    Surface(
                 onClick = onOpenModels,
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -115,7 +169,13 @@ fun ChatTopBar(
                 }
 
                 IconButton(
-                    onClick = { vm.clearChat() },
+                    onClick = {
+                        if (vm.messages.isNotEmpty() || vm.isGenerating) {
+                            showClearConfirm = true
+                        } else {
+                            vm.clearChat()
+                        }
+                    },
                     modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
