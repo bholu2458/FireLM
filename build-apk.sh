@@ -17,7 +17,8 @@ export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
 export ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
 export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.2.13676358}
 export JAVA_HOME=${JAVA_HOME:-/opt/android-studio/jbr}
-export PATH=$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
+CMAKE_BIN_DIR=$(ls -d "$ANDROID_HOME"/cmake/*/bin 2>/dev/null | sort -V | tail -n 1)
+export PATH=$JAVA_HOME/bin:${CMAKE_BIN_DIR:+$CMAKE_BIN_DIR:}$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
 
 cd "$(dirname "$0")" && cd -P .
 echo "== ANDROID_HOME=$ANDROID_HOME"
