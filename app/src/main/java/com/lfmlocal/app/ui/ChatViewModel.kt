@@ -29,6 +29,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,7 +61,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
         fun calculatePrefillThreads(): Int {
             val cores = Runtime.getRuntime().availableProcessors()
-            return maxOf(4, cores)
+            // Cap to 4 prime/big threads so slow LITTLE cores don't cause OpenMP barrier stalls
+            return when {
+                cores >= 8 -> 4
+                cores >= 6 -> 4
+                else -> maxOf(2, cores)
+            }
         }
     }
 
@@ -129,7 +135,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var cpuThreadsBatch by mutableStateOf(AppPreferences.getCpuThreadsBatch(application, calculatePrefillThreads()))
         private set
-    var kvCacheType by mutableStateOf(AppPreferences.getKvCacheType(application, "Q4_0"))
+    var kvCacheType by mutableStateOf(AppPreferences.getKvCacheType(application, "Q8_0"))
         private set
     var speculativeDecoding by mutableStateOf(AppPreferences.isSpeculativeDecoding(application, true))
         private set
@@ -713,9 +719,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         genJob = viewModelScope.launch {
             val tokenChannel = Channel<String>(Channel.UNLIMITED)
             val collectorJob = launch {
+                val batchBuf = StringBuilder()
                 for (piece in tokenChannel) {
                     if (!isGenerating) break
-                    streamingText += piece
+                    batchBuf.append(piece)
+                    // Drain any immediately queued tokens to coalesce Compose recompositions
+                    while (true) {
+                        val extra = tokenChannel.tryReceive().getOrNull() ?: break
+                        batchBuf.append(extra)
+                    }
+                    streamingText += batchBuf.toString()
+                    batchBuf.clear()
+                    // ~20Hz UI cadence prevents 400ms Main-thread layout thrashing during fast decode
+                    delay(45)
                 }
             }
 
@@ -820,9 +836,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val updated = messages + ChatMsg(role = "assistant", text = streamingText.trim() + " (stopped)")
             messages = updated
             persistMessagesAsync(updated)
+        } else if (messages.lastOrNull()?.role == "user") {
+            val updated = messages + ChatMsg(role = "assistant", text = "_(Generation stopped before first token)_")
+            messages = updated
+            persistMessagesAsync(updated)
         }
         streamingText = ""
         status = "Generation stopped."
+    }
+
+    fun regenerateLastResponse() {
+        if (busy) return
+        val lastUserIdx = messages.indexOfLast { it.role == "user" }
+        if (lastUserIdx < 0) return
+        val promptText = messages[lastUserIdx].text
+        messages = messages.take(lastUserIdx)
+        send(promptText)
     }
 
     fun clearChat() {

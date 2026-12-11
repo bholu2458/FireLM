@@ -29,7 +29,8 @@ import kotlinx.coroutines.launch
 fun ChatScreen(
     vm: ChatViewModel,
     onOpenModels: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenPersona: () -> Unit = onOpenSettings
 ) {
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -97,7 +98,8 @@ fun ChatScreen(
                     vm.send(text)
                     input = ""
                 },
-                onStop = { vm.stop() }
+                onStop = { vm.stop() },
+                onOpenPersona = onOpenPersona
             )
         }
     ) { pad ->
@@ -125,12 +127,19 @@ fun ChatScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(vertical = 14.dp)
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(vertical = 16.dp)
                 ) {
+                    val lastAssistantId = vm.messages.lastOrNull { it.role == "assistant" }?.id
                     items(vm.messages, key = { it.id }) { msg ->
-                        ChatBubble(msg = msg, backend = vm.computeBackend)
+                        ChatBubble(
+                            msg = msg,
+                            backend = vm.computeBackend,
+                            isLastAssistant = msg.id == lastAssistantId,
+                            canRegenerate = !vm.busy,
+                            onRegenerate = { vm.regenerateLastResponse() }
+                        )
                     }
 
                     if (vm.streamingText.isNotEmpty()) {

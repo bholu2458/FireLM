@@ -9,37 +9,42 @@ import androidx.compose.ui.graphics.Color
 
 // --- DARK PALETTE (Deep Velvet OLED Dark) ---
 val DarkCanvas = Color(0xFF09090B)
-val DarkSurface = Color(0xFF141417)
-val DarkSurfaceElevated = Color(0xFF1F2024)
-val DarkSurfaceHighlight = Color(0xFF2B2C33)
+val DarkSurface = Color(0xFF121216)
+val DarkSurfaceElevated = Color(0xFF1B1B21)
+val DarkSurfaceHighlight = Color(0xFF27272F)
 
-val DarkBorder = Color(0xFF26272C)
-val DarkBorderSubtle = Color(0xFF1C1D22)
+val DarkBorder = Color(0xFF2A2A34)
+val DarkBorderSubtle = Color(0xFF1E1E26)
 
-val DarkTextPrimary = Color(0xFFF4F4F5)
-val DarkTextSecondary = Color(0xFFA1A1AA)
-val DarkTextMuted = Color(0xFF8E8E93)
+val DarkTextPrimary = Color(0xFFF4F4F6)
+val DarkTextSecondary = Color(0xFFA8A8B3)
+val DarkTextMuted = Color(0xFF83838E)
 
 val DarkAccent = Color(0xFFFFFFFF)
-val DarkOnAccent = Color(0xFF000000)
+val DarkOnAccent = Color(0xFF09090B)
 val DarkDestructive = Color(0xFFF87171)
 
-// --- LIGHT PALETTE (Crisp Apple Clean White / Silver) ---
-val LightCanvas = Color(0xFFFFFFFF)
-val LightSurface = Color(0xFFF8F8FA)
-val LightSurfaceElevated = Color(0xFFF0F0F3)
-val LightSurfaceHighlight = Color(0xFFE2E2E7)
+// --- LIGHT PALETTE (Crisp Paper White / Cool Slate) ---
+val LightCanvas = Color(0xFFFAFAFC)
+val LightSurface = Color(0xFFFFFFFF)
+val LightSurfaceElevated = Color(0xFFF1F2F6)
+val LightSurfaceHighlight = Color(0xFFE4E5EC)
 
-val LightBorder = Color(0xFFD4D4D8)
-val LightBorderSubtle = Color(0xFFE4E4E7)
+val LightBorder = Color(0xFFD5D7E0)
+val LightBorderSubtle = Color(0xFFE6E7EE)
 
-val LightTextPrimary = Color(0xFF09090B)
-val LightTextSecondary = Color(0xFF3F3F46)
-val LightTextMuted = Color(0xFF64646B)
+val LightTextPrimary = Color(0xFF0B0B0F)
+val LightTextSecondary = Color(0xFF42434D)
+val LightTextMuted = Color(0xFF6B6D78)
 
-val LightAccent = Color(0xFF000000)
+val LightAccent = Color(0xFF0B0B0F)
 val LightOnAccent = Color(0xFFFFFFFF)
 val LightDestructive = Color(0xFFDC2626)
+
+// Semantic Hardware & Status Signals
+val StatusEmerald = Color(0xFF10B981)
+val StatusAmber = Color(0xFFF59E0B)
+val StatusCyan = Color(0xFF0EA5E9)
 
 // 1. Canvas & Structural Surfaces (Legacy Aliases)
 val MonochromeCanvas = DarkCanvas

@@ -50,7 +50,8 @@ Java_com_lfmlocal_app_inference_LlamaBridge_nativeInit(JNIEnv* env, jclass) {
     static bool initialized = false;
     if (initialized) return;
     initialized = true;
-    setenv("OMP_WAIT_POLICY", "PASSIVE", 1);
+    setenv("OMP_WAIT_POLICY", "ACTIVE", 1);
+    setenv("KMP_BLOCKTIME", "1", 1);
     llama_backend_init();
     LOGI("llama backend init (once)");
 }
@@ -90,11 +91,12 @@ Java_com_lfmlocal_app_inference_LlamaBridge_nativeLoadModel(
 
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx = (uint32_t) nc->n_ctx;
-    cparams.n_batch = 512;
-    cparams.n_ubatch = 512;
+    // Use 256/128 micro-batching so Vulkan/Mali drivers avoid 2s UI fence stalls and Stop cancels rapidly
+    cparams.n_batch = 256;
+    cparams.n_ubatch = (mparams.n_gpu_layers > 0) ? 128 : 256;
     cparams.n_threads = nc->n_threads;
     cparams.n_threads_batch = nc->n_threads_batch;
-    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;  // massive speedup on ARM NEON
+    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
     cparams.type_k = (nc->kv_cache_type == 4) ? GGML_TYPE_Q4_0 : GGML_TYPE_Q8_0;  // Q4_0 cuts KV bandwidth in half
     cparams.type_v = (nc->kv_cache_type == 4) ? GGML_TYPE_Q4_0 : GGML_TYPE_Q8_0;
     cparams.abort_callback = [](void* data) -> bool {
@@ -359,23 +361,24 @@ Java_com_lfmlocal_app_inference_LlamaBridge_nativeGenerate(
          n_prompt, n_past, n_prompt - n_past);
 
     auto t_prefill_start = std::chrono::steady_clock::now();
-    llama_batch batch = llama_batch_init(512, 0, 1);
+    const int prefill_chunk = 128;
+    llama_batch batch = llama_batch_init(256, 0, 1);
 
-    // Prefill ONLY new tokens from n_past to n_prompt - 1
+    // Prefill ONLY new tokens from n_past to n_prompt - 1 in responsive chunks
     for (int i = n_past; i < n_prompt; ++i) {
+        if (nc->abort.load() || (callback && is_cancelled && env->CallBooleanMethod(callback, is_cancelled))) {
+            llama_batch_free(batch);
+            return utf8_to_jstring(env, "");
+        }
         bool is_last = (i == n_prompt - 1);
         batch_add_token(batch, prompt_tokens[i], i, is_last);
-        if (batch.n_tokens >= 512 || is_last) {
+        if (batch.n_tokens >= prefill_chunk || is_last) {
             if (llama_decode(nc->ctx, batch) != 0) {
                 LOGE("llama_decode failed during prompt prefill");
                 llama_batch_free(batch);
                 return utf8_to_jstring(env, "[error] prompt decode failed (OOM?)");
             }
             batch.n_tokens = 0;
-        }
-        if (nc->abort.load()) {
-            llama_batch_free(batch);
-            return utf8_to_jstring(env, "");
         }
     }
 

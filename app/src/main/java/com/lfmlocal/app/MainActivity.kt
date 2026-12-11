@@ -71,15 +71,23 @@ class MainActivity : ComponentActivity() {
                 ) {
                     var showModelsSheet by remember { mutableStateOf(false) }
                     var showDiagnosticsSheet by remember { mutableStateOf(false) }
+                    var diagnosticsTab by remember { mutableIntStateOf(0) }
 
                     // Immersive Full-Screen Chat
                     ChatScreen(
                         vm = vm,
                         onOpenModels = { showModelsSheet = true },
-                        onOpenSettings = { showDiagnosticsSheet = true }
+                        onOpenSettings = {
+                            diagnosticsTab = 0
+                            showDiagnosticsSheet = true
+                        },
+                        onOpenPersona = {
+                            diagnosticsTab = 2
+                            showDiagnosticsSheet = true
+                        }
                     )
 
-                    // Silky Apple-Style Model Selector Sheet
+                    // Model Hub Sheet
                     if (showModelsSheet) {
                         ModelsBottomSheet(
                             vm = vm,
@@ -87,10 +95,11 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Silky Apple-Style Diagnostics & Settings Sheet
+                    // 3-Tab Control Center Sheet
                     if (showDiagnosticsSheet) {
                         DiagnosticsBottomSheet(
                             vm = vm,
+                            initialTab = diagnosticsTab,
                             onDismiss = { showDiagnosticsSheet = false }
                         )
                     }

@@ -109,7 +109,7 @@ object AppPreferences {
         prefs(ctx).edit().putString(KEY_KV_CACHE_TYPE, type).apply()
     }
 
-    fun getKvCacheType(ctx: Context, default: String = "Q4_0"): String {
+    fun getKvCacheType(ctx: Context, default: String = "Q8_0"): String {
         return prefs(ctx).getString(KEY_KV_CACHE_TYPE, default) ?: default
     }
 

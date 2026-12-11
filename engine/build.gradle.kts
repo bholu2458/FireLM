@@ -22,8 +22,10 @@ android {
         if (rebuildNative || !hasPrebuiltLibs) {
             externalNativeBuild {
                 cmake {
+                    cFlags += listOf("-O3")
                     cppFlags += listOf("-O3", "-std=c++17")
                     arguments += listOf(
+                        "-DCMAKE_BUILD_TYPE=Release",
                         "-DGGML_NATIVE=OFF",
                         "-DLLAMA_BUILD_TESTS=OFF",
                         "-DLLAMA_BUILD_EXAMPLES=OFF",

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -749,7 +750,13 @@ fun CollapsibleThoughtBlock(
 }
 
 @Composable
-fun ChatBubble(msg: ChatMsg, backend: String) {
+fun ChatBubble(
+    msg: ChatMsg,
+    backend: String,
+    isLastAssistant: Boolean = false,
+    canRegenerate: Boolean = false,
+    onRegenerate: () -> Unit = {}
+) {
     val isUser = msg.role == "user"
     val clipboardManager = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
@@ -828,18 +835,18 @@ fun ChatBubble(msg: ChatMsg, backend: String) {
 
                 Spacer(Modifier.height(6.dp))
 
-                // Whisper-Quiet Action Row (Copy + Discreet Speed)
+                // Whisper-Quiet Action Row (Copy + Regenerate + Discreet Speed)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     IconButton(
                         onClick = {
                             clipboardManager.setText(AnnotatedString(msg.text))
                             copied = true
                         },
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
@@ -849,13 +856,33 @@ fun ChatBubble(msg: ChatMsg, backend: String) {
                         )
                     }
 
+                    if (isLastAssistant && canRegenerate) {
+                        IconButton(
+                            onClick = onRegenerate,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Refresh,
+                                contentDescription = "Regenerate response",
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
+                    }
+
                     val stats = msg.speedStats
                     if (stats != null) {
-                        Text(
-                            text = stats,
-                            style = TelemetryMetricStyle,
-                            color = MaterialTheme.colorScheme.tertiary
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                        ) {
+                            Text(
+                                text = stats,
+                                style = TelemetryMetricStyle,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
             }
